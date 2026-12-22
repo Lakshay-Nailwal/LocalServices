@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import type { DashboardState, ServiceView } from '../../../server/types.ts';
+import type { DashboardState, Environment, ServiceView } from '../../../server/types.ts';
 import { api, messageOf } from '../api.ts';
-import { environmentOf } from '../environments.ts';
+import { ENVIRONMENTS, environmentOf, labelOf } from '../environments.ts';
 import { ConnectionBar } from './Connections.tsx';
 import { ProdDialog } from './ProdDialog.tsx';
 import { ServiceRow } from './ServiceRow.tsx';
@@ -14,6 +14,7 @@ export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; 
   const [query, setQuery] = useState('');
   // Chosen once, when the page opens: the list must not change under someone who is starting services from it.
   const [onlyRunning, setOnlyRunning] = useState(() => state.services.some(isRunning));
+  const [environment, setEnvironment] = useState<Environment | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [asking, setAsking] = useState<{ ids: string[]; go(word: string): void } | null>(null);
   const selected = state.services.filter((s) => s.config.selected).map((s) => s.service.id);
@@ -37,8 +38,12 @@ export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; 
     });
   };
   const wanted = query.trim().toLowerCase();
-  const running = state.services.filter(isRunning);
-  const shown = (onlyRunning ? running : state.services).filter((s) => !wanted || s.service.id.toLowerCase().includes(wanted) || s.branch?.toLowerCase().includes(wanted));
+  const inEnvironment = state.services.filter((s) => !environment || environmentOf(s.config) === environment);
+  const running = inEnvironment.filter(isRunning);
+  // Each filter counts what the other one leaves, so a number is what a click will show.
+  const countable = state.services.filter((s) => !onlyRunning || isRunning(s));
+  const name = environment ? `${labelOf(environment)} ` : '';
+  const shown = (onlyRunning ? running : inEnvironment).filter((s) => !wanted || s.service.id.toLowerCase().includes(wanted) || s.branch?.toLowerCase().includes(wanted));
   const all = state.services.map((s) => s.service.id);
 
   return (
@@ -47,8 +52,15 @@ export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; 
       <div className="space-y-3 px-4 pb-3">
         <ConnectionBar state={state} />
         <input type="search" aria-label="Search services" placeholder="Search by name or branch" value={query} onChange={(e) => setQuery(e.target.value)} className="w-full rounded-lg border border-line bg-panel px-3 py-2 placeholder:text-quiet" />
+        <div role="group" aria-label="Filter by environment" className="grid grid-cols-4 overflow-hidden rounded-lg border border-line bg-panel">
+          {[{ id: null, label: 'Any env' }, ...ENVIRONMENTS].map((e) => (
+            <button key={e.label} type="button" className="choice px-1 tabular-nums" aria-pressed={environment === e.id} onClick={() => setEnvironment(e.id)}>
+              {e.label} ({countable.filter((s) => !e.id || environmentOf(s.config) === e.id).length})
+            </button>
+          ))}
+        </div>
         <div role="group" aria-label="Show services" className="grid grid-cols-2 overflow-hidden rounded-lg border border-line bg-panel">
-          {([['All', false, state.services.length], ['Running', true, running.length]] as const).map(([label, value, count]) => (
+          {([['All', false, inEnvironment.length], ['Running', true, running.length]] as const).map(([label, value, count]) => (
             <button key={label} type="button" aria-pressed={onlyRunning === value} title={value ? 'Starting, healthy, stopping or crashed' : undefined} onClick={() => setOnlyRunning(value)}
               className="choice tabular-nums">{label} ({count})</button>
           ))}
@@ -60,14 +72,13 @@ export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; 
         </div>
         <div className="flex items-center justify-between text-xs text-quiet">
           <label className="flex items-center gap-1.5" title="Runs what was built last time"><input type="checkbox" className="accent-accent" checked={skipBuild} onChange={(e) => setSkipBuild(e.target.checked)} />Skip build</label>
-          <span>{selected.length} ticked</span>
           <span className={`tabular-nums ${state.lowMemory ? 'font-medium text-wait' : ''}`}>{(state.freeMemoryMb / 1000).toFixed(1)} GB free{state.lowMemory && ', memory is low'}</span>
         </div>
       </div>
       {!shown.length && (
         <div className="space-y-3 px-4 py-6 text-quiet">
-          <p>{wanted ? `No ${onlyRunning ? 'running ' : ''}service matches "${query.trim()}".` : onlyRunning ? 'Nothing is running.' : 'No services were found in this folder.'}</p>
-          {onlyRunning && <button type="button" className="btn" onClick={() => setOnlyRunning(false)}>{wanted ? 'Search all services' : 'Show all services'}</button>}
+          <p>{wanted ? `No ${onlyRunning ? 'running ' : ''}${name}service matches "${query.trim()}".` : onlyRunning ? `Nothing is running${environment ? ` on ${labelOf(environment)}` : ''}.` : environment ? `No service is set to ${labelOf(environment)}.` : 'No services were found in this folder.'}</p>
+          {(onlyRunning || environment) && <button type="button" className="btn" onClick={() => { setOnlyRunning(false); setEnvironment(null); }}>{wanted ? 'Search all services' : 'Show all services'}</button>}
         </div>
       )}
       <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 pb-4">

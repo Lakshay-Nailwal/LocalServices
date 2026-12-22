@@ -82,6 +82,14 @@
 /* A moving line on a card whose service is on its way up. */
 .progress { height: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--color-raised) 25%, var(--color-wait) 50%, var(--color-raised) 75%) 0 0 / 300% 100%; animation: shimmer 1.8s linear infinite; }
 
+/* The browser's own arrow sits on the edge and ignores the theme. */
+select {
+  appearance: none; cursor: pointer; padding-right: 1.9rem;
+  background-image: linear-gradient(45deg, transparent 50%, var(--color-quiet) 50%), linear-gradient(135deg, var(--color-quiet) 50%, transparent 50%);
+  background-position: right 1rem center, right 0.7rem center; background-size: 0.3rem 0.3rem; background-repeat: no-repeat;
+}
+select:hover { border-color: var(--color-accent); }
+
 .xterm { height: 100%; padding: 8px 0 0 12px; }
 .xterm, .xterm .xterm-viewport, .xterm .xterm-scrollable-element { background-color: var(--color-panel) !important; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .skeleton, .progress { animation: none; } }

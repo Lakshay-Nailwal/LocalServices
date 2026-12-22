@@ -94,7 +94,6 @@ test('search looks at names and branches, and a long branch is shown in full', a
   expect(ids()).toEqual(['core-service']);
   await userEvent.clear(box); await userEvent.type(box, '29154');
   expect(ids()).toEqual(['inward-edge']);
-  expect(screen.getByText('1 ticked')).toBeTruthy();
   await userEvent.type(box, 'zzz');
   expect(screen.getByText(/No service matches/)).toBeTruthy();
 });
@@ -157,4 +156,20 @@ test('starting on prod asks for the typed word, and cancelling starts nothing', 
   await userEvent.keyboard('PROD{Enter}');
   expect(api.start).toHaveBeenCalledWith(['a', 'p'], false, 'PROD');
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+test('the environment filter works together with running and search', async () => {
+  const ids = () => screen.queryAllByRole('listitem').map((l) => l.getAttribute('aria-label'));
+  show(state([view('a'), view('b', { status: 'Healthy' }), view('c', { status: 'Healthy' }, { environment: 'staging' }), view('d', {}, { environment: 'staging' })]));
+  const filter = within(screen.getByRole('group', { name: 'Filter by environment' }));
+  await userEvent.click(filter.getByRole('button', { name: 'Staging (1)' }));
+  expect(ids()).toEqual(['c']);
+  await userEvent.click(screen.getByRole('button', { name: 'All (2)' }));
+  expect(ids()).toEqual(['c', 'd']);
+  await userEvent.type(screen.getByLabelText('Search services'), 'zzz');
+  expect(screen.getByText('No Staging service matches "zzz".')).toBeTruthy();
+  await userEvent.clear(screen.getByLabelText('Search services'));
+  await userEvent.click(filter.getByRole('button', { name: 'Prod (0)' }));
+  expect(screen.getByText('No service is set to Prod.')).toBeTruthy();
+  await userEvent.click(screen.getByRole('button', { name: 'Show all services' }));
+  expect(ids()).toEqual(['a', 'b', 'c', 'd']);
 });

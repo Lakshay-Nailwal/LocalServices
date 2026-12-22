@@ -7,7 +7,7 @@ import type { DashboardClient } from '../dashboardClient.ts';
 import { terminalTheme, type ThemeId } from '../themes.ts';
 import { toTerminal, visible as shown, type LevelFilter } from '../logView.ts';
 
-export interface TerminalSearch { find(text: string, direction: 'next' | 'previous', typing?: boolean): Promise<boolean> }
+export interface TerminalSearch { find(text: string, direction: 'next' | 'previous', typing?: boolean): Promise<boolean>; goTo(end: 'oldest' | 'latest'): void }
 
 /** One service's log. Stays mounted while hidden, so its scroll position is kept. */
 export function LogTerminal({ id, client, filter, visible, theme, ref }: { id: string; client: DashboardClient; filter: LevelFilter; visible: boolean; theme: ThemeId; ref?: Ref<TerminalSearch> }) {
@@ -25,6 +25,18 @@ export function LogTerminal({ id, client, filter, visible, theme, ref }: { id: s
     term.loadAddon(fit);
     term.loadAddon(find);
     term.open(box.current!);
+    // The log takes no input, so its keys are free to move through it.
+    term.attachCustomKeyEventHandler((e) => {
+      const toEnd = e.metaKey || e.ctrlKey;
+      const move = ({
+        ArrowDown: () => (toEnd ? term.scrollToBottom() : term.scrollLines(1)), ArrowUp: () => (toEnd ? term.scrollToTop() : term.scrollLines(-1)),
+        PageDown: () => term.scrollPages(1), PageUp: () => term.scrollPages(-1), End: () => term.scrollToBottom(), Home: () => term.scrollToTop(),
+      } as Record<string, () => void>)[e.key];
+      if (!move) return true;
+      if (e.type === 'keydown') move();
+      e.preventDefault();
+      return false;
+    });
     terminal.current = term;
     search.current = find;
     // Fitting a hidden box would shrink the terminal to nothing.
@@ -48,6 +60,10 @@ export function LogTerminal({ id, client, filter, visible, theme, ref }: { id: s
       await new Promise<void>((resolve) => { terminal.current!.write('', resolve); });
       if (!text) { terminal.current?.clearSelection(); return true; }
       return direction === 'next' ? search.current!.findNext(text, { incremental: typing }) : search.current!.findPrevious(text);
+    },
+    goTo(end) {
+      const term = terminal.current!;
+      term.write('', () => { if (end === 'latest') term.scrollToBottom(); else term.scrollToTop(); });
     },
   }), []);
 

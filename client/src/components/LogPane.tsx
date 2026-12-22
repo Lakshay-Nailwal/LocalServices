@@ -32,8 +32,8 @@ export function LogPane({ id, client, visible, theme }: { id: string; client: Da
           <input type="search" aria-label={`Search logs of ${id}`} placeholder="Search" value={text} className="field flex-1 py-1"
             onChange={(e) => { setText(e.target.value); void find(e.target.value, 'next', true); }}
             onKeyDown={(e) => { if (e.key === 'Enter') void find(text, e.shiftKey ? 'previous' : 'next'); }} />
-          <button type="button" className="btn-small" aria-label="Previous match" disabled={!text} onClick={() => void find(text, 'previous')}>↑</button>
-          <button type="button" className="btn-small" aria-label="Next match" disabled={!text} onClick={() => void find(text, 'next')}>↓</button>
+          <button type="button" className="btn-small" aria-label={text ? 'Previous match' : 'Go to oldest'} title={text ? 'Previous match' : 'Go to oldest'} onClick={() => (text ? void find(text, 'previous') : terminal.current?.goTo('oldest'))}>↑</button>
+          <button type="button" className="btn-small" aria-label={text ? 'Next match' : 'Go to latest'} title={text ? 'Next match' : 'Go to latest'} onClick={() => (text ? void find(text, 'next') : terminal.current?.goTo('latest'))}>↓</button>
           <button type="button" className="btn-small" onClick={() => void api.clearLogs(id).catch(() => {})}>Clear logs</button>
         </span>
       </div>

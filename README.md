@@ -30,15 +30,15 @@ To change the port, use `DASHBOARD_PORT=4500 npm start`. `DASHBOARD_HOME` sets t
 
 | Control | What it does |
 |---|---|
-| **Start / Stop / Restart** | For one service, or all ticked ones. Restart rebuilds, so it picks up code changes |
+| **Start / Stop / Restart** | For one service, or all selected ones. Restart rebuilds, so it picks up code changes |
 | **QA2 / Staging / Prod** | Where this service finds its database, Kafka and Redis |
 | **Skip build** | Starts what was built last time |
 | **Git pull** | Gets new commits of the current branch from origin. Fast-forward only |
 | **Switch branch** | Asks for a name, then checks out that branch from your machine or origin |
 | **All / Running** | Running shows everything that is not stopped, crashed services included |
-| **Search** | Finds services by name or branch |
+| **Search**, **Any env** | Find services by name or branch, and show only one environment |
 | **Edit** | Settings of one service: Java, JVM arguments, properties, variables, start command |
-| **Tabs / Split** | One log or several, each with search and level filters |
+| **Tabs / Split** | One log or several, each with search and level filters. ↓ goes to the latest line, or to the next match while you search. Arrow keys, Home and End work after a click in the log |
 | **Rescan / Change** | Finds newly cloned repos, or switches folder |
 | **Theme** | Eleven light and dark themes |
 

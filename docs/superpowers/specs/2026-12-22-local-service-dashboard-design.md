@@ -27,7 +27,7 @@ One local web page to discover, configure, start, stop and watch several backend
 ## Facts from the repos (2026-12-22)
 
 - About 424 of 482 `@FeignClient`s hardcode a bare host (`url = "core-service"`); 54 use `${...}`.
-- Cached Spring Cloud versions (2.1.1, 3.0.2, 3.1.1, 3.1.3) contain code that reads JVM proxy settings. Not yet proven by a real call.
+- Cached Spring Cloud versions (2.1.1, 3.0.2, 3.1.1, 3.1.3) read JVM proxy settings. Proven 2026-12-22: Feign GET and PATCH calls to `core-service` went through the proxy on Boot 2.1.5 with feign-httpclient 10.2.0 and on Boot 2.6.4 with 11.8.
 - `mercury-inventory-service` has api, worker and a library module `core`, with no root build file. `bookkeeper` has api, worker, migration and a library module `core`.
 - `scm-utils` is a library repo.
 - Services target Java 8 or 11. Gradle wrappers range from 5.4.1 to 7.6. The default JDK is 17, which Gradle 5.4.1 cannot run on. JDK 11 is installed.

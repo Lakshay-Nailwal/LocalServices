@@ -27,13 +27,11 @@ test('allows a normal commit', () => {
   expect(git('commit', '-m', 'ok').status).toBe(0);
 });
 
-test('rejects every push', () => {
+test('allows a normal push', () => {
   git('add', 'a.txt');
   git('commit', '-m', 'ok');
-  const push = git('push', bare, 'main');
-  expect(push.status).not.toBe(0);
-  expect(push.stderr).toContain('This repo is local only. Push blocked.');
-  expect(execFileSync('git', ['-C', bare, 'for-each-ref'], { encoding: 'utf8' })).toBe('');
+  expect(git('push', bare, 'main').status).toBe(0);
+  expect(execFileSync('git', ['-C', bare, 'for-each-ref'], { encoding: 'utf8' })).toContain('refs/heads/main');
 });
 
 test.each([

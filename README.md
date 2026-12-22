@@ -200,7 +200,7 @@ cp -n config.example.json config.json && chmod 600 config.json
 
 Do this while the dashboard is stopped, then put your own values in `config.json`. `cp -n` never replaces a `config.json` you already have. The dashboard asks for your repositories folder on the page and adds the services itself. The Kafka and Redis addresses are only used when you switch them to **Shared**. Never put real values in the example file.
 
-A hook blocks every push, and another blocks commits of `config.json`. The hooks are switched on by `npm install`.
+A hook blocks commits of `config.json` and generated files. It is switched on by `npm install`. Pushing is allowed, so check what a commit holds before you push it.
 
 The dashboard can run commands, so it answers only on this machine and only to its own page.
 

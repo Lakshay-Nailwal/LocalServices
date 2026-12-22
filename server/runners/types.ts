@@ -1,0 +1,39 @@
+import type { DetectedService, Target } from '../types.ts';
+
+export interface CommandStep { command: string; args: string[]; cwd: string; shell?: boolean }
+
+export interface CommandPlan {
+  /** Run in order; each must exit 0. */
+  prepare: CommandStep[];
+  /** Called after prepare, because the run step may depend on what it produced. */
+  resolveRun(): Promise<CommandStep>;
+}
+
+export interface RuntimeConfig {
+  port: number;
+  proxyPort: number;
+  /** Runner defaults merged with the saved settings. */
+  settings: Record<string, string>;
+  /** Shared values, before mappings and per-service values. */
+  globalEnv: Record<string, string>;
+  /** Mappings, then per-service values. */
+  env: Record<string, string>;
+  properties: Record<string, string>;
+}
+
+export interface RunnerEnv {
+  prepare: Record<string, string>;
+  run: Record<string, string>;
+  warnings: string[];
+}
+
+export interface ServiceRunner {
+  type: string;
+  /** Every service found in one directory. A repo may hold several, or none. */
+  detect(dir: string): Promise<DetectedService[]>;
+  buildCommand(service: DetectedService, rc: RuntimeConfig): Promise<CommandPlan>;
+  getEnv(service: DetectedService, rc: RuntimeConfig): Promise<RunnerEnv>;
+  /** Without a path, only the TCP check is used. */
+  healthPath?(service: DetectedService): string | null;
+  describeTargets?(service: DetectedService, rc: RuntimeConfig): Promise<Target[]>;
+}

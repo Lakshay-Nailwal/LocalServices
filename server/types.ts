@@ -1,0 +1,77 @@
+/** Types shared by the server and the client. The client imports them type-only. */
+export type ServiceStatus = 'Stopped' | 'Starting' | 'Healthy' | 'Crashed';
+export type Phase = 'building' | 'booting';
+export type LogLevel = 'TRACE' | 'DEBUG' | 'INFO' | 'WARN' | 'ERROR';
+
+export interface PropertyHint { key: string; group: 'datasource' | 'messaging'; secret: boolean }
+export interface SettingField { key: string; label: string; options?: string[] }
+export interface Target { label: string; value: string; source: 'service' | 'global' | 'own file' }
+
+export interface DetectedService {
+  /** "inward-service", or "bookkeeper:api" when one repo holds several apps. */
+  id: string;
+  runnerType: string;
+  runnerLabel: string;
+  repoDir: string;
+  moduleDir: string;
+  /** Host names that calls to this service use. */
+  hostAliases: string[];
+  defaultSettings: Record<string, string>;
+  settingFields: SettingField[];
+  propertyHints: PropertyHint[];
+  warning?: string;
+}
+
+export interface ServiceConfig {
+  port: number;
+  selected: boolean;
+  settings: Record<string, string>;
+  env: Record<string, string>;
+  properties: Record<string, string>;
+  commandOverride?: string;
+}
+
+export interface HostRoute { serviceId?: string; url?: string }
+
+export interface DashboardConfig {
+  version: 1;
+  rootDir: string | null;
+  globalEnv: Record<string, string>;
+  hostRoutes: Record<string, HostRoute>;
+  /** Variable name to service id. */
+  envMappings: Record<string, string>;
+  services: Record<string, ServiceConfig>;
+}
+
+export interface ServiceView {
+  service: DetectedService;
+  config: ServiceConfig;
+  status: ServiceStatus;
+  phase?: Phase;
+  detail?: string;
+  slowStart: boolean;
+  restartNeeded: boolean;
+  exitCode?: number | null;
+  branch: string | null;
+  memoryMb: number | null;
+  targets: Target[];
+}
+
+export interface LogEntry {
+  seq: number;
+  stream: 'stdout' | 'stderr' | 'system';
+  level: LogLevel | null;
+  line: string;
+}
+
+export interface Jdk { version: string; home: string }
+
+export interface DashboardState {
+  config: DashboardConfig;
+  services: ServiceView[];
+  scanErrors: { dir: string; message: string }[];
+  survivors: { serviceId: string; pid: number }[];
+  freeMemoryMb: number;
+  lowMemory: boolean;
+  notices: string[];
+}

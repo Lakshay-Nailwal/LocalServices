@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "This repo is local only. Push blocked." >&2
+exit 1

@@ -1,0 +1,11 @@
+{
+  "name": "local-service-dashboard",
+  "private": true,
+  "type": "module",
+  "workspaces": ["server"],
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks || true",
+    "test": "npm test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  }
+}

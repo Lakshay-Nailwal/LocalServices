@@ -1,0 +1,8 @@
+#!/bin/sh
+# Keeps saved passwords and generated files out of commits.
+blocked=$(git diff --cached --name-only --diff-filter=d | grep -E '(^|/)(config\.json|\.runtime/|node_modules/|dist/)')
+if [ -n "$blocked" ]; then
+  echo "Commit blocked. These files must stay out of git:" >&2
+  echo "$blocked" | head -10 >&2
+  exit 1
+fi

@@ -70,6 +70,8 @@ export function App({ client }: { client: DashboardClient }) {
 
   const { state, connected } = client;
   if (!state) return <Skeleton />;
+  // The page is read from disk, so after an update it can be newer than the server that is still running.
+  if (!state.config.environments) return <main className="mx-auto max-w-lg space-y-2 px-6 pt-24"><h1 className="text-xl font-semibold">Restart the dashboard</h1><p>It was updated. Press Ctrl+C in its terminal, then run npm start. This stops the services it runs.</p></main>;
   if (!state.config.rootDir) return <main className="mx-auto max-w-lg space-y-4 px-6 pt-24"><h1 className="text-xl font-semibold">Local services</h1><RootFolder current={null} /></main>;
 
   const settings = page !== 'logs';

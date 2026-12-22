@@ -7,6 +7,9 @@ export interface PropertyHint { key: string; group: 'datasource' | 'messaging' |
 export interface SettingField { key: string; label: string; options?: string[] }
 export interface Target { label: string; value: string; source: 'service' | 'local' | 'global' | 'own file' }
 
+/** Where services find their database, Kafka and Redis when those are not local. */
+export type Environment = 'qa2' | 'staging' | 'prod';
+
 /** What the dashboard can run in Docker. */
 export type LocalName = 'kafka' | 'redis';
 export interface ContainerView { status: 'stopped' | 'starting' | 'running'; address: string; error?: string }
@@ -29,6 +32,8 @@ export interface DetectedService {
 
 export interface ServiceConfig {
   port: number;
+  /** QA2 when left out. */
+  environment?: Environment;
   selected: boolean;
   settings: Record<string, string>;
   env: Record<string, string>;
@@ -41,7 +46,10 @@ export interface HostRoute { serviceId?: string; url?: string }
 export interface DashboardConfig {
   version: 1;
   rootDir: string | null;
+  /** Variables for every service, whatever the environment. */
   globalEnv: Record<string, string>;
+  /** Addresses and logins of each environment, by variable name. */
+  environments: Record<Environment, Record<string, string>>;
   /** True sends every service to the local container instead of the shared address. */
   local: Record<LocalName, boolean>;
   hostRoutes: Record<string, HostRoute>;
@@ -58,8 +66,12 @@ export interface ServiceView {
   detail?: string;
   slowStart: boolean;
   restartNeeded: boolean;
+  /** The environment it was started with. */
+  runsOn?: Environment;
   exitCode?: number | null;
   branch: string | null;
+  /** What git is doing in the repo now. */
+  git?: string;
   memoryMb: number | null;
   targets: Target[];
 }

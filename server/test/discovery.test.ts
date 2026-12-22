@@ -8,7 +8,7 @@ import type { DashboardConfig, DetectedService } from '../types.ts';
 import { tree } from './helpers.ts';
 
 const svc = (id: string, hostAliases = [id]): DetectedService => ({ id, hostAliases, runnerType: 't', runnerLabel: 'T', repoDir: '', moduleDir: '', defaultSettings: {}, settingFields: [], propertyHints: [] });
-const config = (): DashboardConfig => ({ version: 1, rootDir: null, globalEnv: {}, local: { kafka: false, redis: false }, hostRoutes: {}, envMappings: {}, services: {} });
+const config = (): DashboardConfig => ({ version: 1, rootDir: null, globalEnv: {}, environments: { qa2: {}, staging: {}, prod: {} }, local: { kafka: false, redis: false }, hostRoutes: {}, envMappings: {}, services: {} });
 const fake = (type: string, detect: ServiceRunner['detect']): ServiceRunner => ({ type, detect, buildCommand: async () => { throw new Error(); }, getEnv: async () => ({ prepare: {}, run: {}, warnings: [] }) });
 
 describe('discover', () => {

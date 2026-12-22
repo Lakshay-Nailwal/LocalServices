@@ -220,3 +220,23 @@ test('a page opened while the dashboard is still starting gets its answer', asyn
   await starting;
   expect(said).toEqual([`Looking for services in ${root}`, expect.stringMatching(/^Found 1 service in [\d.]+s$/)]);
 });
+test('git actions answer with a readable reason', async () => {
+  const t = await dashboard();
+  const pull = await t.call('POST', '/api/services/a/pull');
+  expect([pull.status, pull.body.error]).toEqual([409, 'This folder is not a git repo of its own.']);
+  expect((await t.call('POST', '/api/services/a/switch', {})).body.error).toBe('Enter a branch name.');
+  expect((await t.call('POST', '/api/services/nope/pull')).status).toBe(404);
+});
+test('environments are saved one at a time, hidden, and chosen per service', async () => {
+  const t = await dashboard();
+  const patch = (body: unknown) => t.call('PATCH', '/api/config', body);
+  await patch({ environments: { prod: { SPRING_DATASOURCE_PASSWORD: 'hunter2' } } });
+  const reply = await patch({ environments: { staging: { SPRING_REDIS_HOST: 'r' }, prod: { SPRING_DATASOURCE_PASSWORD: MASK } } });
+  expect(reply.text).not.toContain('hunter2');
+  expect(t.d.config.get().environments).toEqual({ qa2: {}, staging: { SPRING_REDIS_HOST: 'r' }, prod: { SPRING_DATASOURCE_PASSWORD: 'hunter2' } });
+  expect((await patch({ environments: { live: {} } })).status).toBe(400);
+  expect((await t.call('PATCH', '/api/services/a', { environment: 'live' })).status).toBe(400);
+  expect((await t.call('PATCH', '/api/services/a', { environment: 'prod' })).status).toBe(200);
+  expect((await t.call('POST', '/api/services/a/start', {})).status).toBe(400);
+  expect((await t.service('b')).config.environment).toBeUndefined();
+});

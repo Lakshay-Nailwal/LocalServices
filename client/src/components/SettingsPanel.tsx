@@ -1,5 +1,7 @@
-import type { DashboardState, HostRoute, LocalName, ServiceView } from '../../../server/types.ts';
+import { useState } from 'react';
+import type { DashboardState, Environment, HostRoute, LocalName, ServiceView } from '../../../server/types.ts';
 import { api } from '../api.ts';
+import { ENVIRONMENTS, labelOf } from '../environments.ts';
 import { Connections } from './Connections.tsx';
 import { Field, fromRows, isSecret, KeyValueRows, Section, TextInput, toRows, useDraft, type Row } from './form.tsx';
 
@@ -25,25 +27,49 @@ const GLOBAL_FIELDS = [
   { key: 'SPRING_DATASOURCE_USERNAME', label: 'Database username' },
   { key: 'SPRING_DATASOURCE_PASSWORD', label: 'Database password' },
 ] as { key: string; label: string; placeholder?: string; note?: string; local?: LocalName }[];
-const GLOBAL_KEYS = GLOBAL_FIELDS.map((f) => f.key);
+const PROD_FIELDS = GLOBAL_FIELDS.filter((f) => !f.local);
+const INTRO: Record<Environment, string> = {
+  qa2: 'For services set to QA2. An empty field leaves each service on its own config. Workers will consume real messages.',
+  staging: 'For services set to Staging. An empty field leaves each service on its own config. Workers will consume real messages.',
+  prod: 'For services set to Prod. Kafka and Redis are those of Staging. The dashboard makes the connection read-only and turns migrations off. Use a read-only login as well if you can get one.',
+};
 
-function GlobalSection({ state }: { state: DashboardState }) {
-  const saved = state.config.globalEnv;
-  const { draft, setDraft, dirty, settle } = useDraft({ fixed: pick(saved, GLOBAL_KEYS), rows: toRows(omit(saved, GLOBAL_KEYS)) });
+function AddressSection({ state, environment }: { state: DashboardState; environment: Environment }) {
+  const fields = environment === 'prod' ? PROD_FIELDS : GLOBAL_FIELDS;
+  const { draft, setDraft, dirty, settle } = useDraft(pick(state.config.environments[environment], fields.map((f) => f.key)));
   const save = async () => {
-    const fixed = filled(Object.fromEntries(Object.entries(draft.fixed).map(([k, v]) => [k, v.trim()])));
-    await api.patchConfig({ globalEnv: { ...fixed, ...fromRows(draft.rows) } });
+    await api.patchConfig({ environments: { [environment]: filled(Object.fromEntries(Object.entries(draft).map(([k, v]) => [k, v.trim()]))) } });
     settle();
   };
   return (
-    <Section name="Addresses and logins" dirty={dirty} onSave={save} intro="Services use the database and Kafka from their own config unless you override them here. Workers will consume real messages.">
-      {GLOBAL_FIELDS.map((f) => (
+    <Section name={`${labelOf(environment)} addresses and logins`} dirty={dirty} onSave={save} intro={INTRO[environment]}>
+      {fields.map((f) => (
         <Field key={f.key} label={f.label} note={f.local && state.config.local[f.local] ? 'Not used while the local one is on.' : f.note}>
-          <TextInput secret={isSecret(f.key)} placeholder={f.placeholder} value={draft.fixed[f.key] ?? ''} onChange={(v) => setDraft({ ...draft, fixed: { ...draft.fixed, [f.key]: v } })} />
+          <TextInput secret={isSecret(f.key)} placeholder={f.placeholder} value={draft[f.key] ?? ''} onChange={(v) => setDraft({ ...draft, [f.key]: v })} />
         </Field>
       ))}
-      <h3 className="pt-1 text-xs text-quiet">Variables for every service</h3>
-      <KeyValueRows rows={draft.rows} onChange={(rows) => setDraft({ ...draft, rows })} add="Add variable" />
+    </Section>
+  );
+}
+/** All three stay mounted, so edits that are not saved yet survive a look at another one. */
+function Environments({ state }: { state: DashboardState }) {
+  const [open, setOpen] = useState<Environment>('qa2');
+  return (
+    <div className="space-y-3">
+      <div role="group" aria-label="Environment to edit" className="inline-flex overflow-hidden rounded-lg border border-line bg-panel">
+        {ENVIRONMENTS.map((e) => <button key={e.id} type="button" className="choice" aria-pressed={open === e.id} onClick={() => setOpen(e.id)}>{e.label}</button>)}
+      </div>
+      {ENVIRONMENTS.map((e) => <div key={e.id} hidden={open !== e.id}><AddressSection state={state} environment={e.id} /></div>)}
+    </div>
+  );
+}
+
+function SharedVariablesSection({ state }: { state: DashboardState }) {
+  const { draft, setDraft, dirty, settle } = useDraft(toRows(state.config.globalEnv));
+  const save = async () => { await api.patchConfig({ globalEnv: fromRows(draft) }); settle(); };
+  return (
+    <Section name="Variables for every service" dirty={dirty} onSave={save} intro="Passed to every service as they are, whatever its environment.">
+      <KeyValueRows rows={draft} onChange={setDraft} add="Add variable" />
     </Section>
   );
 }
@@ -176,7 +202,8 @@ export function GlobalSettings({ state }: { state: DashboardState }) {
     <div className="mx-auto max-w-3xl space-y-8 p-6">
       <h1 className="text-xl font-semibold">Global settings</h1>
       <Connections state={state} />
-      <GlobalSection state={state} />
+      <Environments state={state} />
+      <SharedVariablesSection state={state} />
       <HostsSection state={state} />
       <VariablesSection state={state} />
     </div>

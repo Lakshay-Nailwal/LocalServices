@@ -26,12 +26,15 @@ const service = (id: string) => `services/${encodeURIComponent(id)}`;
 export const api = {
   setRoot: (rootDir: string) => request<DashboardState>('PUT', 'root', { rootDir }),
   rescan: () => request<DashboardState>('POST', 'rescan'),
-  patchConfig: (change: Partial<Pick<DashboardConfig, 'globalEnv' | 'hostRoutes' | 'envMappings'>> & { local?: Partial<Record<LocalName, boolean>> }) => request<DashboardState>('PATCH', 'config', change),
+  patchConfig: (change: Partial<Pick<DashboardConfig, 'globalEnv' | 'hostRoutes' | 'envMappings'>> & { environments?: Partial<DashboardConfig['environments']>; local?: Partial<Record<LocalName, boolean>> }) => request<DashboardState>('PATCH', 'config', change),
   patchService: (id: string, change: Partial<ServiceConfig>) => request<DashboardState>('PATCH', service(id), change),
-  start: (ids: string[], skipBuild: boolean) => request<{ results: StartResult[] }>('POST', 'start', { ids, skipBuild }),
-  restart: (id: string, skipBuild: boolean) => request<void>('POST', `${service(id)}/restart`, { skipBuild }),
+  /** `confirm` is what the user typed to allow the prod database. */
+  start: (ids: string[], skipBuild: boolean, confirm?: string) => request<{ results: StartResult[] }>('POST', 'start', { ids, skipBuild, confirm }),
+  restart: (id: string, skipBuild: boolean, confirm?: string) => request<void>('POST', `${service(id)}/restart`, { skipBuild, confirm }),
   stop: (ids: string[]) => request<void>('POST', 'stop', { ids }),
   stopAll: () => request<void>('POST', 'stop-all'),
+  pull: (id: string) => request<{ message: string }>('POST', `${service(id)}/pull`),
+  switchBranch: (id: string, branch: string) => request<{ message: string }>('POST', `${service(id)}/switch`, { branch }),
   clearLogs: (id: string) => request<void>('DELETE', `${service(id)}/logs`),
   startContainer: (name: LocalName) => request<void>('POST', `containers/${name}/start`),
   stopContainer: (name: LocalName) => request<void>('POST', `containers/${name}/stop`),

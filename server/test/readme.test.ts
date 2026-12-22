@@ -5,8 +5,8 @@ import { startDashboard } from '../main.ts';
 import type { ServiceRunner } from '../runners/types.ts';
 import { freePort, tree, until } from './helpers.ts';
 
-test('the runner in the README works as written', async () => {
-  const readme = readFileSync(path.join(import.meta.dirname, '../../README.md'), 'utf8');
+test('the runner in the docs works as written', async () => {
+  const readme = readFileSync(path.join(import.meta.dirname, '../../docs/adding-a-runner.md'), 'utf8');
   const code = /```ts runner-example\n([\s\S]*?)```/.exec(readme)![1]!;
   const file = path.join(tree({}), 'nodeRunner.ts');
   writeFileSync(file, code);

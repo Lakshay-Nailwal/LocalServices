@@ -58,14 +58,13 @@ function BarRow({ state, kind }: { state: DashboardState; kind: Kind }) {
 
 function Connection({ state, kind }: { state: DashboardState; kind: Kind }) {
   const { local, box, error, toggle, power } = useConnection(state, kind);
-  const shared = state.config.globalEnv[kind.key];
   return (
     <div role="group" aria-label={kind.label} className="space-y-2 rounded-xl border border-line bg-panel p-4">
       <div className="flex items-center justify-between gap-3">
         <h3 className="font-semibold">{kind.label}</h3>
         {toggle}
       </div>
-      <p className="text-xs text-quiet">Services connect to <span className="font-mono break-all text-text">{local ? box.address : shared || 'the address in their own config'}</span></p>
+      <p className="text-xs text-quiet">Services connect to <span className="font-mono break-all text-text">{local ? box.address : 'the address of their environment'}</span></p>
       <div className="flex items-center gap-2 text-xs text-quiet">
         <span className={`size-2 rounded-full ${STATUS[box.status].tone}`} /><span className="flex-1">Local {kind.label}: {STATUS[box.status].text}</span>
         {power}
@@ -79,7 +78,7 @@ export function Connections({ state }: { state: DashboardState }) {
   return (
     <section aria-label="Connections" className="space-y-3">
       <h2 className="text-base font-semibold">Kafka and Redis</h2>
-      <p className="max-w-prose text-quiet">Shared uses the addresses below. Local uses Docker on this machine and starts by itself when a service needs it. Restart running services after a change.</p>
+      <p className="max-w-prose text-quiet">Shared uses the address of each service's environment, set below. Local uses Docker on this machine and starts by itself when a service needs it. Restart running services after a change.</p>
       {DOCKER[state.containers.docker] && <p className="text-xs text-wait">{DOCKER[state.containers.docker]}</p>}
       <div className="grid gap-3 sm:grid-cols-2">{KINDS.map((kind) => <Connection key={kind.name} state={state} kind={kind} />)}</div>
     </section>

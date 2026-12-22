@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { DashboardConfig } from '../types.ts';
+import { ENVIRONMENT_LABEL, ENVIRONMENTS, keysOf } from './environments.ts';
 
 export const MASK = '••••••••';
 export class ConfigError extends Error {}
@@ -9,7 +10,7 @@ export class ConfigError extends Error {}
 const SECRET = /password|passwd|(^|[^a-z])pass($|[^a-z])|secret|token|credential|api[-_.]?key|access[-_.]?key|private[-_.]?key/i;
 export const isSecretKey = (key: string): boolean => SECRET.test(key);
 
-const empty = (): DashboardConfig => ({ version: 1, rootDir: null, globalEnv: {}, local: { kafka: false, redis: false }, hostRoutes: {}, envMappings: {}, services: {} });
+const empty = (): DashboardConfig => ({ version: 1, rootDir: null, globalEnv: {}, environments: { qa2: {}, staging: {}, prod: {} }, local: { kafka: false, redis: false }, hostRoutes: {}, envMappings: {}, services: {} });
 
 function check(ok: unknown, message: string): asserts ok { if (!ok) throw new ConfigError(message); }
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -25,10 +26,28 @@ function checkMap(map: unknown, what: string, name: RegExp): void {
 const VARIABLE = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
 const PROPERTY = /^[^\s=]+$/;
 
+/** Before there were environments, one set of addresses was kept with the variables. It becomes QA2. */
+function moveAddresses(c: DashboardConfig): void {
+  c.environments = { ...empty().environments, ...c.environments };
+  for (const key of keysOf('qa2')) {
+    if (!Object.hasOwn(c.globalEnv, key)) continue;
+    c.environments.qa2 = { [key]: c.globalEnv[key]!, ...c.environments.qa2 };
+    delete c.globalEnv[key];
+  }
+}
+
 function validate(c: DashboardConfig): void {
   check(isObject(c) && c.version === 1, 'Unknown config format.');
   check(c.rootDir === null || typeof c.rootDir === 'string', 'The root folder must be a path.');
   checkMap(c.globalEnv, 'global variables', VARIABLE);
+  const misplaced = Object.keys(c.globalEnv).find((k) => keysOf('qa2').includes(k));
+  check(!misplaced, `${misplaced} belongs to an environment. Set it under QA2, Staging or Prod.`);
+  check(isObject(c.environments) && Object.keys(c.environments).length === ENVIRONMENTS.length, 'The environments are not valid.');
+  for (const name of ENVIRONMENTS) {
+    checkMap(c.environments[name], `${ENVIRONMENT_LABEL[name]} addresses`, VARIABLE);
+    const unknown = Object.keys(c.environments[name]).find((k) => !keysOf(name).includes(k));
+    check(!unknown, `${unknown} cannot be set for ${ENVIRONMENT_LABEL[name]}.`);
+  }
   check(isObject(c.local) && typeof c.local.kafka === 'boolean' && typeof c.local.redis === 'boolean', 'The local Kafka and Redis choices are not valid.');
   checkMap(c.envMappings, 'mapped variables', VARIABLE);
   check(isObject(c.hostRoutes), 'Hosts must be a list.');
@@ -49,6 +68,7 @@ function validate(c: DashboardConfig): void {
     check(!other, `Port ${s.port} is assigned to both ${other} and ${id}.`);
     byPort.set(s.port, id);
     check(typeof s.selected === 'boolean', `Settings for ${id} are not valid.`);
+    check(s.environment === undefined || ENVIRONMENTS.includes(s.environment), `Choose QA2, Staging or Prod for ${id}.`);
     checkMap(s.settings, `${id} settings`, PROPERTY);
     checkMap(s.env, `${id} variables`, VARIABLE);
     checkMap(s.properties, `${id} properties`, PROPERTY);
@@ -80,6 +100,7 @@ export class ConfigStore {
       const parsed: unknown = JSON.parse(text);
       check(isObject(parsed), 'The config file must hold an object.');
       const config = { ...empty(), ...parsed } as DashboardConfig;
+      moveAddresses(config);
       validate(config);
       return new ConfigStore(file, config, null);
     } catch {
@@ -126,6 +147,7 @@ const maskMap = (map: Record<string, string>) => Object.fromEntries(Object.entri
 export function maskConfig(c: DashboardConfig): DashboardConfig {
   const out = structuredClone(c);
   out.globalEnv = maskMap(out.globalEnv);
+  for (const name of ENVIRONMENTS) out.environments[name] = maskMap(out.environments[name]);
   for (const route of Object.values(out.hostRoutes)) if (route.url) route.url = maskValue('url', route.url);
   for (const s of Object.values(out.services)) {
     s.env = maskMap(s.env);

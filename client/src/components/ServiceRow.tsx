@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ServiceStatus, ServiceView } from '../../../server/types.ts';
 import { api, messageOf } from '../api.ts';
+import { ENVIRONMENTS, environmentOf, labelOf } from '../environments.ts';
+import { GitActions } from './GitActions.tsx';
 
 const BADGE: Record<ServiceStatus, string> = {
   Stopped: 'text-quiet before:bg-quiet/60', Starting: 'text-wait before:bg-wait before:animate-pulse motion-reduce:before:animate-none',
@@ -32,6 +34,25 @@ function PortInput({ id, port }: { id: string; port: number }) {
   );
 }
 
+function EnvironmentSwitch({ view }: { view: ServiceView }) {
+  const [error, setError] = useState<string | null>(null);
+  const { id } = view.service;
+  const chosen = environmentOf(view.config);
+  const choose = (environment: typeof chosen) => { setError(null); api.patchService(id, { environment }).catch((e) => setError(messageOf(e))); };
+  return (
+    <div className="mt-2 pl-6 text-xs">
+      <div role="group" aria-label={`Environment of ${id}`} className="grid grid-cols-3 overflow-hidden rounded-lg border border-line">
+        {ENVIRONMENTS.map((e) => (
+          <button key={e.id} type="button" aria-pressed={chosen === e.id} className={`choice ${e.id === 'prod' ? 'aria-pressed:bg-stop' : ''}`} onClick={() => { if (chosen !== e.id) choose(e.id); }}>{e.label}</button>
+        ))}
+      </div>
+      {chosen === 'prod' && <p className="mt-1 text-stop">Prod database, read-only</p>}
+      {view.runsOn && view.runsOn !== chosen && <p className="mt-1 text-wait">Still running on {labelOf(view.runsOn)}</p>}
+      {error && <p role="alert" className="mt-1 text-stop">{error}</p>}
+    </div>
+  );
+}
+
 export function ServiceRow({ view, error, onStart, onStop, onRestart, onOpen, onSettings }: {
   view: ServiceView; error?: string;
   onStart(): void; onStop(): void; onRestart(): void; onOpen(): void; onSettings(): void;
@@ -59,6 +80,7 @@ export function ServiceRow({ view, error, onStart, onStop, onRestart, onOpen, on
         {view.phase && <span>{view.phase}</span>}
         {view.memoryMb !== null && <span className="tabular-nums">{view.memoryMb} MB</span>}
       </div>
+      <EnvironmentSwitch view={view} />
       <div className="space-y-0.5 pl-6 text-xs">
         {view.targets.map((t) => <p key={t.label + t.value} className="mt-1 flex gap-1.5 text-quiet"><span className="w-14 shrink-0">{t.label}</span><span className="min-w-0 font-mono break-all text-text">{t.value}</span>{t.source === 'local' && <span className="shrink-0 rounded-full bg-raised px-1.5">local</span>}</p>)}
         {service.warning && <p className="text-wait">{service.warning}</p>}
@@ -73,6 +95,7 @@ export function ServiceRow({ view, error, onStart, onStop, onRestart, onOpen, on
         <button type="button" className="btn-row" aria-label={`Restart ${id}`} disabled={!active || stopping} onClick={onRestart}>Restart</button>
         <button type="button" className="btn-row" aria-label={`Settings of ${id}`} onClick={onSettings}>Edit</button>
       </div>
+      {view.branch && <GitActions id={id} busy={view.git} />}
     </li>
   );
 }

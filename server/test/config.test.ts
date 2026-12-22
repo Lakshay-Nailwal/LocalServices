@@ -14,7 +14,7 @@ const service = (port: number, extra: Partial<ServiceConfig> = {}): ServiceConfi
 describe('ConfigStore', () => {
   test('a missing file gives empty defaults', async () => {
     const store = await ConfigStore.open(file);
-    expect(store.get()).toEqual({ version: 1, rootDir: null, globalEnv: {}, local: { kafka: false, redis: false }, hostRoutes: {}, envMappings: {}, services: {} });
+    expect(store.get()).toEqual({ version: 1, rootDir: null, globalEnv: {}, environments: { qa2: {}, staging: {}, prod: {} }, local: { kafka: false, redis: false }, hostRoutes: {}, envMappings: {}, services: {} });
     expect(store.recoveredFrom).toBeNull();
   });
   test('saves are readable by the owner only and survive a reopen', async () => {
@@ -48,6 +48,9 @@ describe('ConfigStore', () => {
     ['a variable containing =', (c: any) => { c.globalEnv['A=B'] = 'x'; }],
     ['a property with a space', (c: any) => { c.services.a = service(8081, { properties: { 'a b': 'x' } }); }],
     ['a route URL that is not http', (c: any) => { c.hostRoutes.x = { url: 'ftp://x' }; }],
+    ['an address among the variables', (c: any) => { c.globalEnv.SPRING_REDIS_HOST = 'x'; }],
+    ['Kafka for Prod', (c: any) => { c.environments.prod.SPRING_KAFKA_BOOTSTRAP_SERVERS = 'x'; }],
+    ['an unknown environment', (c: any) => { c.services.a = service(8081, { environment: 'live' as never }); }],
     ['a value that is not text', (c: any) => { c.globalEnv.A = 5; }],
   ])('%s is rejected', async (_name, change) => {
     const store = await ConfigStore.open(file);
@@ -75,15 +78,17 @@ describe('masking', () => {
   test('hides secrets everywhere and leaves the original alone', async () => {
     const store = await ConfigStore.open(file);
     const saved = await store.update((c) => {
-      c.globalEnv = { SPRING_DATASOURCE_PASSWORD: 'hunter2', SPRING_DATASOURCE_USERNAME: 'bob', DB: 'jdbc:mysql://bob:hunter2@h/db?password=hunter2&x=1' };
+      c.environments.prod = { SPRING_DATASOURCE_PASSWORD: 'hunter2', SPRING_DATASOURCE_USERNAME: 'bob' };
+      c.globalEnv = { A_PASSWORD: 'hunter2', DB: 'jdbc:mysql://bob:hunter2@h/db?password=hunter2&x=1' };
       c.hostRoutes.x = { url: 'https://bob:hunter2@host/' };
       c.services.a = service(8081, { env: { TOKEN: 'hunter2' }, properties: { 'a.password': 'hunter2' }, settings: { args: '-Dkey.password=hunter2 -Dx=1' }, commandOverride: 'run --password=hunter2' });
     });
     const masked = maskConfig(saved);
     expect(JSON.stringify(masked)).not.toContain('hunter2');
-    expect(masked.globalEnv).toMatchObject({ SPRING_DATASOURCE_USERNAME: 'bob', DB: `jdbc:mysql://bob:${MASK}@h/db?password=${MASK}&x=1` });
+    expect(masked.globalEnv).toMatchObject({ DB: `jdbc:mysql://bob:${MASK}@h/db?password=${MASK}&x=1` });
     expect(masked.services.a!.settings.args).toBe(`-Dkey.password=${MASK} -Dx=1`);
-    expect(saved.globalEnv.SPRING_DATASOURCE_PASSWORD).toBe('hunter2');
+    expect(masked.environments.prod).toEqual({ SPRING_DATASOURCE_PASSWORD: MASK, SPRING_DATASOURCE_USERNAME: 'bob' });
+    expect(saved.environments.prod.SPRING_DATASOURCE_PASSWORD).toBe('hunter2');
   });
   test('sending the mask back keeps the saved value', () => {
     const saved = { P_PASSWORD: 'old', URL: 'x://u:old@h', KEEP: '1' };
@@ -102,5 +107,13 @@ test('the example settings file loads as it is, and holds only placeholders', as
   const store = await ConfigStore.open(file);
   expect(store.recoveredFrom).toBeNull();
   expect(store.get()).toEqual(JSON.parse(text));
-  for (const value of Object.values(store.get().globalEnv)) expect(value).toContain('your-');
+  for (const value of Object.values(store.get().environments).flatMap((e) => Object.values(e))) expect(value).toContain('your-');
+});
+
+test('addresses saved before there were environments become QA2, and nothing is lost', async () => {
+  await writeFile(file, JSON.stringify({ version: 1, rootDir: '/r', globalEnv: { SPRING_DATASOURCE_PASSWORD: 'p', SPRING_KAFKA_BOOTSTRAP_SERVERS: 'k:1', MINE: '1' } }));
+  const store = await ConfigStore.open(file);
+  expect(store.recoveredFrom).toBeNull();
+  expect(store.get()).toMatchObject({ rootDir: '/r', globalEnv: { MINE: '1' }, environments: { qa2: { SPRING_DATASOURCE_PASSWORD: 'p', SPRING_KAFKA_BOOTSTRAP_SERVERS: 'k:1' }, staging: {}, prod: {} } });
+  expect(Object.keys(store.get().globalEnv)).toEqual(['MINE']);
 });

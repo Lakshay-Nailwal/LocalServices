@@ -24,6 +24,7 @@ export const fakeRunner: ServiceRunner = {
   async getEnv(_service, rc) {
     return { prepare: { BUILD_ONLY: '1' }, run: { ...rc.globalEnv, ...rc.env, SERVER_PORT: String(rc.port) }, warnings: [] };
   },
+  productionProblem: (service) => (service.defaultSettings.migrates ? 'It only migrates data.' : null),
   healthPath: () => '/health',
   async describeTargets(_s, rc) { return rc.globalEnv.DB ? [{ label: 'Database', value: rc.globalEnv.DB, source: 'global' }] : []; },
 };

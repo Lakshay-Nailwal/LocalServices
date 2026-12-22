@@ -2,6 +2,7 @@ import { utimesSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { gradleSpringBootRunner } from '../runners/gradleSpringBoot/index.ts';
+import { readOnlyUrl } from '../runners/gradleSpringBoot/springConfig.ts';
 import { parseJavaHomeList } from '../runners/gradleSpringBoot/jdk.ts';
 import type { RuntimeConfig } from '../runners/types.ts';
 import { tree } from './helpers.ts';
@@ -240,4 +241,41 @@ test('parses the macOS JDK list', () => {
     1.8.0_292 (x86_64) "Amazon" - "Amazon Corretto 8" /L/c8/Contents/Home
 /L/temurin 17/Contents/Home`)).toEqual([
     { version: '17.0.20.1', home: '/L/temurin 17/Contents/Home' }, { version: '1.8.0_292', home: '/L/c8/Contents/Home' }]);
+});
+
+describe('prod', () => {
+  const YML = `spring:
+  datasource: { url: "jdbc:mysql://old:3306/shop?useSSL=false", username: o, password: o }
+  reader: { datasource: { hikari: { jdbc-url: "jdbc:mysql://old/read", username: o, password: o } } }
+  redis: { host: own }
+  kafka: { bootstrap-servers: own }`;
+  const globalEnv = { SPRING_DATASOURCE_URL: 'jdbc:mysql://prod-db:3306', SPRING_DATASOURCE_USERNAME: 'ro', SPRING_DATASOURCE_PASSWORD: 'pw', SPRING_KAFKA_BOOTSTRAP_SERVERS: 'staging:9094' };
+  const env = async (over: Partial<RuntimeConfig> = {}, text = YML) => {
+    const [s] = await detect(single({ [`svc/${yml()}`]: text }));
+    const config = rc({ production: true, globalEnv, ...over });
+    return { json: JSON.parse((await runner.getEnv(s!, config)).run.SPRING_APPLICATION_JSON!) as Record<string, string>, targets: await runner.describeTargets!(s!, config) };
+  };
+  const RO = 'sessionVariables=transaction_read_only=1&readOnlyPropagatesToServer=false';
+
+  test('every database is read-only, and nothing migrates or relays, whatever the service says', async () => {
+    const properties = { 'spring.datasource.url': 'jdbc:mysql://qa/mine', 'spring.flyway.enabled': 'true', 'transaction-outbox.relay': 'true', 'spring.jpa.hibernate.ddl-auto': 'update' };
+    const { json, targets } = await env({ properties });
+    expect(json).toMatchObject({
+      'spring.datasource.url': `jdbc:mysql://prod-db:3306/shop?useSSL=false&${RO}`, 'spring.reader.datasource.hikari.jdbc-url': `jdbc:mysql://prod-db:3306/read?${RO}`,
+      'spring.datasource.username': 'ro', 'spring.reader.datasource.hikari.password': 'pw', 'spring.kafka.bootstrap-servers': 'staging:9094',
+      'spring.flyway.enabled': 'false', 'spring.liquibase.enabled': 'false', 'transaction-outbox.relay': 'false', 'spring.jpa.hibernate.ddl-auto': 'none',
+    });
+    expect(targets).toContainEqual({ label: 'Database', value: 'prod-db:3306/shop', source: 'global' });
+  });
+  test('refuses what it cannot make read-only', async () => {
+    await expect(env({}, 'spring: { datasource: { url: "jdbc:postgresql://old/shop" } }')).rejects.toThrow(/not a plain MySQL address/);
+    await expect(env({ env: { OTHER_URL: 'jdbc:mysql://x/y' } })).rejects.toThrow(/OTHER_URL holds a database address/);
+    await expect(env({ properties: { 'my.jdbc': 'jdbc:mysql://x/y' } })).rejects.toThrow(/my.jdbc holds a database address/);
+    const [s] = await detect(tree({ 'svc/gradlew': '', 'svc/settings.gradle.kts': 'include("migration")', 'svc/migration/build.gradle.kts': KTS, [`svc/${main('migration/')}`]: APP }));
+    expect(runner.productionProblem!(s!)).toMatch(/exists to change data/);
+  });
+  test('session settings already in an address are kept', () => {
+    expect(readOnlyUrl('jdbc:mysql://h/d')).toBe(`jdbc:mysql://h/d?${RO}`);
+    expect(readOnlyUrl("jdbc:mysql://h/d?a=1&readOnlyPropagatesToServer=true&sessionVariables=sql_mode='X'")).toBe("jdbc:mysql://h/d?a=1&sessionVariables=sql_mode='X',transaction_read_only=1&readOnlyPropagatesToServer=false");
+  });
 });

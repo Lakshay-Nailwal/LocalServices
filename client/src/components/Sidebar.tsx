@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import type { DashboardState, ServiceView } from '../../../server/types.ts';
 import { api, messageOf } from '../api.ts';
+import { environmentOf } from '../environments.ts';
 import { ConnectionBar } from './Connections.tsx';
+import { ProdDialog } from './ProdDialog.tsx';
 import { ServiceRow } from './ServiceRow.tsx';
 
 /** Anything that was started and is not stopped, so a crashed service stays in view. */
@@ -13,6 +15,7 @@ export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; 
   // Chosen once, when the page opens: the list must not change under someone who is starting services from it.
   const [onlyRunning, setOnlyRunning] = useState(() => state.services.some(isRunning));
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [asking, setAsking] = useState<{ ids: string[]; go(word: string): void } | null>(null);
   const selected = state.services.filter((s) => s.config.selected).map((s) => s.service.id);
   const isActive = (id: string) => state.services.some((s) => s.service.id === id && (s.status === 'Starting' || s.status === 'Healthy'));
 
@@ -21,10 +24,15 @@ export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; 
     const failed = await job().catch((e) => Object.fromEntries(ids.map((id) => [id, messageOf(e)])));
     if (failed) setErrors((old) => ({ ...old, ...failed }));
   };
-  const start = (ids: string[]) => {
+  /** Runs the job at once, or after the user has typed the word when a service is on Prod. */
+  const allowed = (ids: string[], go: (word?: string) => void) => {
+    const prod = state.services.filter((s) => ids.includes(s.service.id) && environmentOf(s.config) === 'prod').map((s) => s.service.id);
+    if (prod.length) setAsking({ ids: prod, go }); else go();
+  };
+  const start = (ids: string[], word?: string) => {
     onOpen(ids);
     return act(ids, async () => {
-      const reply = await api.start(ids, skipBuild);
+      const reply = await (word ? api.start(ids, skipBuild, word) : api.start(ids, skipBuild));
       return Object.fromEntries((reply?.results ?? []).filter((r) => !r.ok).map((r) => [r.id, r.error ?? 'Could not start.']));
     });
   };
@@ -35,6 +43,7 @@ export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; 
 
   return (
     <div className="flex h-full flex-col">
+      {asking && <ProdDialog ids={asking.ids} onCancel={() => setAsking(null)} onConfirm={(word) => { asking.go(word); setAsking(null); }} />}
       <div className="space-y-3 px-4 pb-3">
         <ConnectionBar state={state} />
         <input type="search" aria-label="Search services" placeholder="Search by name or branch" value={query} onChange={(e) => setQuery(e.target.value)} className="w-full rounded-lg border border-line bg-panel px-3 py-2 placeholder:text-quiet" />
@@ -45,7 +54,7 @@ export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; 
           ))}
         </div>
         <div className="grid grid-cols-3 gap-2 *:px-1">
-          <button type="button" className="btn-main" disabled={!selected.length} onClick={() => void start(selected)}>Start selected</button>
+          <button type="button" className="btn-main" disabled={!selected.length} onClick={() => allowed(selected, (word) => void start(selected, word))}>Start selected</button>
           <button type="button" className="btn" disabled={!selected.some(isActive)} onClick={() => void act(selected, () => api.stop(selected))}>Stop selected</button>
           <button type="button" className="btn" disabled={!all.some(isActive)} onClick={() => void act(all, () => api.stopAll())}>Stop all</button>
         </div>
@@ -66,7 +75,7 @@ export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; 
           const { id } = view.service;
           return (
             <ServiceRow key={id} view={view} error={errors[id]} onOpen={() => onOpen([id])} onSettings={() => onSettings(id)}
-              onStart={() => void start([id])} onStop={() => void act([id], () => api.stop([id]))} onRestart={() => void act([id], () => api.restart(id, skipBuild))} />
+              onStart={() => allowed([id], (word) => void start([id], word))} onStop={() => void act([id], () => api.stop([id]))} onRestart={() => allowed([id], (word) => void act([id], () => (word ? api.restart(id, skipBuild, word) : api.restart(id, skipBuild))))} />
           );
         })}
       </ul>

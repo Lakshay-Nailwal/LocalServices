@@ -1,12 +1,27 @@
 {
   "version": 1,
   "rootDir": null,
-  "globalEnv": {
-    "SPRING_DATASOURCE_URL": "jdbc:mysql://your-db-host:3306/your-database",
-    "SPRING_DATASOURCE_USERNAME": "your-username",
-    "SPRING_DATASOURCE_PASSWORD": "your-password",
-    "SPRING_KAFKA_BOOTSTRAP_SERVERS": "your-kafka-host:9092",
-    "SPRING_REDIS_HOST": "your-redis-host"
+  "globalEnv": {},
+  "environments": {
+    "qa2": {
+      "SPRING_DATASOURCE_URL": "jdbc:mysql://your-qa2-db-host:3306",
+      "SPRING_DATASOURCE_USERNAME": "your-username",
+      "SPRING_DATASOURCE_PASSWORD": "your-password",
+      "SPRING_KAFKA_BOOTSTRAP_SERVERS": "your-qa2-kafka-host:9092",
+      "SPRING_REDIS_HOST": "your-qa2-redis-host"
+    },
+    "staging": {
+      "SPRING_DATASOURCE_URL": "jdbc:mysql://your-staging-db-host:3306",
+      "SPRING_DATASOURCE_USERNAME": "your-username",
+      "SPRING_DATASOURCE_PASSWORD": "your-password",
+      "SPRING_KAFKA_BOOTSTRAP_SERVERS": "your-staging-kafka-host:9092",
+      "SPRING_REDIS_HOST": "your-staging-redis-host"
+    },
+    "prod": {
+      "SPRING_DATASOURCE_URL": "jdbc:mysql://your-prod-db-host:3306",
+      "SPRING_DATASOURCE_USERNAME": "your-username",
+      "SPRING_DATASOURCE_PASSWORD": "your-password"
+    }
   },
   "local": {
     "kafka": true,

@@ -112,7 +112,42 @@ export function applyGlobals(values: Values, hints: PropertyHint[], rc: RuntimeC
   }
   // One local broker can hold only one copy of a topic.
   if (rc.local?.kafka) for (const key of values.keys()) if (leafOf(key) === 'replicationfactor') properties[key] = '1';
-  return { properties: { ...properties, ...rc.properties }, warnings };
+  // Last, so no other setting can undo it.
+  return { properties: { ...properties, ...rc.properties, ...(rc.production ? productionProperties(values, hints, rc, host) : {}) }, warnings };
+}
+
+/**
+ * Makes MySQL itself refuse every write on the connection. The second parameter matters: without it the driver lifts
+ * the ban when Spring resets a connection after a read-only transaction.
+ */
+export function readOnlyUrl(url: string): string {
+  const [base = '', query = ''] = url.split(/\?(.*)/s);
+  const params = query.split('&').filter((p) => p && !/^readOnlyPropagatesToServer=/i.test(p));
+  const session = params.filter((p) => /^sessionVariables=/i.test(p)).map((p) => p.slice(p.indexOf('=') + 1)).filter(Boolean);
+  const others = params.filter((p) => !/^sessionVariables=/i.test(p));
+  return `${base}?${[...others, `sessionVariables=${[...session, 'transaction_read_only=1'].join(',')}`, 'readOnlyPropagatesToServer=false'].join('&')}`;
+}
+
+/** Every database key on prod and read-only, and everything off that would change data or send it on by itself. */
+function productionProperties(values: Values, hints: PropertyHint[], rc: RuntimeConfig, host: string | null): Record<string, string> {
+  if (!host) throw new Error('The Prod database URL has no host.');
+  const keys = new Set(hints.map((h) => h.key));
+  const stray = [...Object.entries(rc.properties).filter(([k]) => !keys.has(k)), ...Object.entries(rc.env), ...Object.entries(rc.globalEnv).filter(([k]) => k !== GLOBAL_URL)].find(([, v]) => /jdbc:/i.test(v));
+  if (stray) throw new Error(`${stray[0]} holds a database address of its own, which could not be made read-only. Remove it to use Prod.`);
+  const forced: Record<string, string> = {
+    'spring.flyway.enabled': 'false', 'spring.liquibase.enabled': 'false', 'spring.jpa.hibernate.ddl-auto': 'none', 'spring.jpa.generate-ddl': 'false',
+    'spring.sql.init.mode': 'never', 'spring.datasource.initialization-mode': 'never',
+    // The outbox would otherwise try to send prod messages to another environment's Kafka.
+    'transaction-outbox.relay': 'false',
+  };
+  for (const { key, group } of hints) {
+    if (group !== 'datasource') continue;
+    if (!isUrlKey(key)) { forced[key] = rc.globalEnv[leafOf(key) === 'password' ? GLOBAL_PASSWORD : GLOBAL_USER] ?? ''; continue; }
+    const own = JDBC.exec(values.get(key) ?? '');
+    if (!own || !/^jdbc:mysql:\/\/$/i.test(own[1]!)) throw new Error(`${key} is not a plain MySQL address, so it cannot be made read-only for Prod.`);
+    forced[key] = readOnlyUrl(`${own[1]}${host}${own[3]}`);
+  }
+  return forced;
 }
 
 /** Host and database name, or null when the URL has an unusual format. */
@@ -128,7 +163,8 @@ export function targetsOf(values: Values, hints: PropertyHint[], rc: RuntimeConf
   const targets: Target[] = [];
   for (const { key, group } of hints) {
     if (group === 'datasource' && !isUrlKey(key)) continue;
-    const mine = rc.properties[key] ?? rc.env[variableIn(rc.env, key) ?? ''];
+    const forced = rc.production && group === 'datasource';
+    const mine = forced ? undefined : rc.properties[key] ?? rc.env[variableIn(rc.env, key) ?? ''];
     const shared = properties[key] ?? all[sharedVariable(all, key) ?? ''];
     const local = group === 'messaging' ? rc.local?.kafka : group === 'cache' ? rc.local?.redis : undefined;
     const value = mine ?? shared ?? values.get(key) ?? '';

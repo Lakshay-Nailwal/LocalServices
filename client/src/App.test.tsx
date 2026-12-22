@@ -65,10 +65,10 @@ test('the theme changes at once and is remembered', async () => {
 test('global settings are a page of their own, and unsaved edits survive leaving it', async () => {
   start(state([view('a')]));
   await userEvent.click(screen.getByRole('button', { name: 'Global settings' }));
-  await userEvent.type(screen.getByLabelText('Redis host'), 'r');
+  await userEvent.type(screen.getAllByLabelText('Redis host')[0]!, 'r');
   await userEvent.click(screen.getByRole('button', { name: 'Back to logs' }));
   await userEvent.click(screen.getByRole('button', { name: 'Global settings' }));
-  expect((screen.getByLabelText('Redis host') as HTMLInputElement).value).toBe('r');
+  expect((screen.getAllByLabelText('Redis host')[0]! as HTMLInputElement).value).toBe('r');
 });
 test('a skeleton shows until the first state, then the page', () => {
   const t = start(null, false);

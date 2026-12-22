@@ -14,6 +14,8 @@ export interface RuntimeConfig {
   proxyPort: number;
   /** Runner defaults merged with the saved settings. */
   settings: Record<string, string>;
+  /** The prod database is in use. The runner must make sure nothing can be written to it. */
+  production?: boolean;
   /** Shared values, before mappings and per-service values. */
   globalEnv: Record<string, string>;
   /** Addresses of the local containers in use. They replace the shared values. */
@@ -35,6 +37,8 @@ export interface ServiceRunner {
   detect(dir: string): Promise<DetectedService[]>;
   buildCommand(service: DetectedService, rc: RuntimeConfig): Promise<CommandPlan>;
   getEnv(service: DetectedService, rc: RuntimeConfig): Promise<RunnerEnv>;
+  /** Why a service may not run on the prod database, or null. Runners without this never run on prod. */
+  productionProblem?(service: DetectedService): string | null;
   /** Without a path, only the TCP check is used. */
   healthPath?(service: DetectedService): string | null;
   describeTargets?(service: DetectedService, rc: RuntimeConfig): Promise<Target[]>;

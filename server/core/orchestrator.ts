@@ -2,11 +2,13 @@ import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { CommandStep, RuntimeConfig, ServiceRunner } from '../runners/types.ts';
-import type { DashboardConfig, DetectedService, LocalName, Phase, ServiceStatus, ServiceView, Target } from '../types.ts';
+import type { DashboardConfig, DetectedService, Environment, LocalName, Phase, ServiceStatus, ServiceView, Target } from '../types.ts';
 import { BuildQueue } from './buildQueue.ts';
 import { maskValue, type ConfigStore } from './config.ts';
 import { LOCAL_ADDRESS, LOCAL_LABEL, LOCAL_NAMES } from './containers.ts';
 import { discover, effectiveRoutes, reconcile } from './discovery.ts';
+import { GitError, pull, switchBranch, type GitResult } from './git.ts';
+import { DB_KEYS, environmentOf, environmentValues, KAFKA_KEY, PROD_CONFIRMATION, REDIS_KEY } from './environments.ts';
 import { probe } from './health.ts';
 import { LogBuffer } from './logBuffer.ts';
 import { checkPort } from './ports.ts';
@@ -15,8 +17,9 @@ import { startProxy } from './proxy.ts';
 import { gitBranch, groupMemoryMb } from './system.ts';
 
 export interface Timings { pollMs: number; graceMs: number; slowStartMs: number }
-export type StartOptions = { skipBuild?: boolean };
-type StartErrorCode = 'PORT_IN_USE' | 'UNKNOWN_SERVICE' | 'BAD_CONFIG' | 'CLOSING';
+/** `confirm` must hold what the user typed to allow the prod database. */
+export type StartOptions = { skipBuild?: boolean; confirm?: string };
+type StartErrorCode = 'CONFIRM_PROD' | 'PORT_IN_USE' | 'UNKNOWN_SERVICE' | 'BAD_CONFIG' | 'CLOSING';
 export class StartError extends Error {
   code: StartErrorCode;
   constructor(code: StartErrorCode, message: string) { super(message); this.code = code; }
@@ -28,7 +31,7 @@ class RunFailure extends Error {
   constructor(message: string, exitCode: number | null = null) { super(message); this.exitCode = exitCode; }
 }
 
-interface Run { abort: AbortController; port: number; fingerprint: string; pid: number | null; done: Promise<void> }
+interface Run { environment: Environment; abort: AbortController; port: number; fingerprint: string; pid: number | null; done: Promise<void> }
 interface Entry {
   service: DetectedService; log: LogBuffer; queue: Promise<unknown>;
   status: ServiceStatus; phase?: Phase; detail?: string; exitCode?: number | null; slowStart: boolean;
@@ -55,6 +58,8 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
   #ensureLocal: (name: LocalName) => Promise<void>;
   #entries = new Map<string, Entry>();
   #builds = new BuildQueue();
+  /** The git action under way in each repo. Builds there wait for it. */
+  #git = new Map<string, { doing: string; done: Promise<void> }>();
   #timers: NodeJS.Timeout[];
   #scan: Promise<void> = Promise.resolve();
   #closing = false;
@@ -117,8 +122,9 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
     return [...this.#entries.values()].filter((e) => config.services[e.service.id]).map((e) => ({
       service: e.service, config: config.services[e.service.id]!,
       status: e.status, phase: e.phase, detail: e.detail, slowStart: e.slowStart, exitCode: e.exitCode,
+      runsOn: e.run?.environment,
       restartNeeded: e.run !== null && e.run.fingerprint !== this.#fingerprint(e.service, config),
-      branch: e.branch, memoryMb: e.memoryMb, targets: e.targets,
+      branch: e.branch, git: this.#git.get(e.service.repoDir)?.doing, memoryMb: e.memoryMb, targets: e.targets,
     })).sort((a, b) => a.service.id.localeCompare(b.service.id));
   }
 
@@ -131,9 +137,10 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
       if (entry.run) return;
       if (this.#closing) throw new StartError('CLOSING', 'The dashboard is closing.');
       const config = this.#config.get();
+      this.#requireProductionReady(entry.service, config, opts);
       const port = config.services[id]!.port;
       await this.#requireFreePort(port);
-      const run: Run = { abort: new AbortController(), port, fingerprint: this.#fingerprint(entry.service, config), pid: null, done: Promise.resolve() };
+      const run: Run = { environment: environmentOf(config, id), abort: new AbortController(), port, fingerprint: this.#fingerprint(entry.service, config), pid: null, done: Promise.resolve() };
       entry.run = run;
       Object.assign(entry, { exitCode: undefined, slowStart: false });
       this.#set(entry, 'Starting', { phase: 'building' });
@@ -156,12 +163,45 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
   }
 
   async restart(id: string, opts: StartOptions = {}): Promise<void> {
+    // Refused before the stop, so a missing confirmation does not cost a running service.
+    this.#requireProductionReady(this.#entry(id).service, this.#config.get(), opts);
     const stopped = this.stop(id);
     const started = this.start(id, opts);
     await Promise.all([stopped, started]);
   }
 
   async stopAll(): Promise<void> { await Promise.all([...this.#entries.keys()].map((id) => this.stop(id))); }
+
+  pull(id: string): Promise<string> { return this.#onRepo(id, 'Pulling from origin', pull); }
+  switchBranch(id: string, branch: string): Promise<string> { return this.#onRepo(id, 'Switching branch', (dir) => switchBranch(dir, branch)); }
+
+  /** Changes the source of every service in the repo, so never while one of them is being built. */
+  async #onRepo(id: string, doing: string, job: (dir: string) => Promise<GitResult>): Promise<string> {
+    const { service: { repoDir }, log } = this.#entry(id);
+    const same = () => [...this.#entries.values()].filter((e) => e.service.repoDir === repoDir);
+    if (this.#closing) throw new GitError('The dashboard is closing.');
+    if (this.#git.has(repoDir)) throw new GitError('Git is still busy in this repo.');
+    if (same().some((e) => e.run && e.phase === 'building')) throw new GitError('This repo is being built. Wait for the build, or stop it first.');
+    let finish = () => {};
+    this.#git.set(repoDir, { doing, done: new Promise((resolve) => { finish = resolve; }) });
+    this.emit('change');
+    try {
+      const { message, moved } = await job(repoDir);
+      log.system(message);
+      // What runs was built from the old source. Starts that wait for this will build the new one.
+      if (moved) for (const e of same()) if (e.run && e.phase !== 'building') e.run.fingerprint = 'source changed';
+      // Another branch may hold other modules, ports or settings.
+      await this.rescan().catch((error) => log.system(`The folder could not be scanned: ${messageOf(error)}`));
+      return message;
+    } catch (error) {
+      for (const line of messageOf(error).split('\n')) log.system(line);
+      throw error;
+    } finally {
+      this.#git.delete(repoDir);
+      finish();
+      this.emit('change');
+    }
+  }
 
   /** Last resort when the user will not wait: ends everything at once. */
   killAll(): void {
@@ -170,7 +210,8 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
 
   /** One whole run, from build to exit. Never rejects. */
   async #live(entry: Entry, run: Run, config: DashboardConfig, opts: StartOptions): Promise<void> {
-    const { service, log } = entry;
+    let { service } = entry;
+    const { log } = entry;
     const { signal } = run.abort;
     const saved = config.services[service.id]!;
     let running: Running | null = null;
@@ -199,6 +240,13 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
     };
 
     try {
+      const git = this.#git.get(service.repoDir);
+      if (git) {
+        this.#set(entry, 'Starting', { phase: 'building', detail: 'Waiting for git' });
+        await Promise.race([git.done, aborted(signal)]);
+        service = entry.service;
+        run.fingerprint = this.#fingerprint(service, config);
+      }
       proxy = await startProxy({
         getRoutes: () => effectiveRoutes(this.#config.get(), [...this.#entries.values()].map((e) => e.service)),
         portOfRunning: (id) => this.#entries.get(id)?.run?.port ?? null,
@@ -303,6 +351,22 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
     return runner;
   }
 
+  #requireProductionReady(service: DetectedService, config: DashboardConfig, opts: StartOptions): void {
+    if (environmentOf(config, service.id) !== 'prod') return;
+    const refuse = (why: string): never => { throw new StartError('BAD_CONFIG', why); };
+    const runner = this.#runnerOf(service);
+    const problem = runner.productionProblem ? runner.productionProblem(service) : `${service.runnerLabel} services cannot be kept from writing to the prod database.`;
+    if (problem) refuse(problem);
+    if (config.services[service.id]!.commandOverride?.trim()) refuse('A custom start command cannot be used with Prod.');
+    const values = environmentValues(config, 'prod');
+    if (DB_KEYS.some((k) => !values[k]?.trim())) refuse('Enter the database URL, username and password for Prod in Global settings.');
+    for (const [name, key] of [['kafka', KAFKA_KEY], ['redis', REDIS_KEY]] as const) {
+      const used = service.propertyHints.some((h) => h.group === LOCAL_GROUP[name]);
+      if (used && !config.local[name] && !values[key]?.trim()) refuse(`Prod uses the ${LOCAL_LABEL[name]} of Staging. Enter it in Global settings, or switch ${LOCAL_LABEL[name]} to Local.`);
+    }
+    if (opts.confirm !== PROD_CONFIRMATION) throw new StartError('CONFIRM_PROD', `Type ${PROD_CONFIRMATION} to start ${service.id} on the prod database.`);
+  }
+
   async #requireFreePort(port: number): Promise<void> {
     const result = await checkPort(port);
     if (!result.free) throw new StartError('PORT_IN_USE', `Port ${port} is already in use${result.holder ? ` by ${result.holder}` : ''}. Stop it, or choose another port.`);
@@ -310,6 +374,7 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
 
   #runtime(service: DetectedService, config: DashboardConfig, proxyPort: number): RuntimeConfig {
     const saved = config.services[service.id]!;
+    const environment = environmentOf(config, service.id);
     const mapped: Record<string, string> = {};
     for (const [name, target] of Object.entries(config.envMappings)) {
       const port = config.services[target]?.port;
@@ -318,7 +383,8 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
     return {
       port: saved.port, proxyPort,
       settings: { ...service.defaultSettings, ...saved.settings },
-      globalEnv: config.globalEnv, local: Object.fromEntries(LOCAL_NAMES.filter((n) => config.local[n]).map((n) => [n, LOCAL_ADDRESS[n]])), env: { ...mapped, ...saved.env }, properties: saved.properties,
+      production: environment === 'prod',
+      globalEnv: { ...config.globalEnv, ...Object.fromEntries(Object.entries(environmentValues(config, environment)).filter(([, v]) => v.trim())) }, local: Object.fromEntries(LOCAL_NAMES.filter((n) => config.local[n]).map((n) => [n, LOCAL_ADDRESS[n]])), env: { ...mapped, ...saved.env }, properties: saved.properties,
     };
   }
 

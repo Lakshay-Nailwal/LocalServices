@@ -28,6 +28,8 @@ export function gradleSpringBootRunner(deps: {
   let jdks: Promise<Jdk[]> | undefined;
   const moduleOf = (s: DetectedService) => path.relative(s.repoDir, s.moduleDir).split(path.sep).filter(Boolean);
 
+  const isMigration = (s: DetectedService) => moduleOf(s).at(-1) === 'migration';
+
   return {
     type: 'gradle-spring-boot',
 
@@ -92,6 +94,8 @@ export function gradleSpringBootRunner(deps: {
         warnings,
       };
     },
+
+    productionProblem: (service) => (isMigration(service) ? `${service.id} exists to change data, so it cannot run on Prod.` : null),
 
     healthPath: () => '/actuator/health',
 

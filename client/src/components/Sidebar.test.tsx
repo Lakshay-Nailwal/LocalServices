@@ -133,3 +133,28 @@ test('the list opens on all when nothing runs, and stays there when a service st
   update(state([view('a', { status: 'Starting' }), view('b')]));
   expect(screen.getAllByRole('listitem')).toHaveLength(2);
 });
+test('each service has its own environment, QA2 unless chosen', async () => {
+  show(state([view('a', { status: 'Healthy', runsOn: 'qa2' }, { environment: 'staging' }), view('b', { status: 'Healthy' })]));
+  const pressed = (id: string) => within(row(id).getByRole('group', { name: `Environment of ${id}` })).getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent);
+  expect([pressed('a'), pressed('b')]).toEqual([['Staging'], ['QA2']]);
+  expect(row('a').getByText('Still running on QA2')).toBeTruthy();
+  await userEvent.click(row('b').getByRole('button', { name: 'Prod' }));
+  expect(api.patchService).toHaveBeenCalledWith('b', { environment: 'prod' });
+});
+test('starting on prod asks for the typed word, and cancelling starts nothing', async () => {
+  show(state([view('a', {}, { selected: true }), view('p', {}, { selected: true, environment: 'prod' })]));
+  await userEvent.click(row('a').getByRole('button', { name: 'Start a' }));
+  expect(api.start).toHaveBeenCalledWith(['a'], false);
+  vi.mocked(api.start).mockClear();
+  await userEvent.click(screen.getByRole('button', { name: 'Start selected' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Start on Prod' }));
+  expect(dialog.getByText('p')).toBeTruthy();
+  await userEvent.keyboard('prod{Enter}');
+  expect(api.start).not.toHaveBeenCalled();
+  await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Start selected' }));
+  await userEvent.keyboard('PROD{Enter}');
+  expect(api.start).toHaveBeenCalledWith(['a', 'p'], false, 'PROD');
+  expect(screen.queryByRole('dialog')).toBeNull();
+});

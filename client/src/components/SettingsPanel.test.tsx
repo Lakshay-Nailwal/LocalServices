@@ -15,44 +15,55 @@ const section = (name: string) => within(screen.getByRole('region', { name }));
 const save = (name: string) => userEvent.click(section(name).getByRole('button', { name: 'Save' }));
 const withEnv = (globalEnv: Record<string, string>) => { const s = state([view('a'), view('b', {}, { port: 8082 })]); s.config.globalEnv = globalEnv; return s; };
 
-test('global: known fields and custom rows are saved together, and the password stays masked', async () => {
-  show(withEnv({ SPRING_DATASOURCE_PASSWORD: MASK, X: '1' }));
-  const g = section('Addresses and logins');
-  expect(g.getByText('Services use the database and Kafka from their own config unless you override them here. Workers will consume real messages.')).toBeTruthy();
-  expect(g.getByText('Only the host and port are used. Each service keeps its own database name.')).toBeTruthy();
-  expect((g.getByLabelText('Database password') as HTMLInputElement).type).toBe('password');
-  await userEvent.type(g.getByLabelText('Kafka brokers'), 'localhost:9092');
-  await userEvent.type(g.getByLabelText('Database URL'), 'jdbc:mysql://localhost:3306');
-  await save('Addresses and logins');
-  expect(api.patchConfig).toHaveBeenCalledWith({ globalEnv: { SPRING_DATASOURCE_PASSWORD: MASK, X: '1', SPRING_KAFKA_BOOTSTRAP_SERVERS: 'localhost:9092', SPRING_DATASOURCE_URL: 'jdbc:mysql://localhost:3306' } });
+const withAddresses = (qa2: Record<string, string>) => { const s = withEnv({}); s.config.environments.qa2 = qa2; return s; };
+const QA2 = 'QA2 addresses and logins';
+
+test('each environment is saved by itself, and the password stays masked', async () => {
+  show(withAddresses({ SPRING_DATASOURCE_PASSWORD: MASK }));
+  expect((section(QA2).getByLabelText('Database password') as HTMLInputElement).type).toBe('password');
+  await userEvent.type(section(QA2).getByLabelText('Kafka brokers'), ' localhost:9092');
+  await save(QA2);
+  expect(api.patchConfig).toHaveBeenCalledWith({ environments: { qa2: { SPRING_DATASOURCE_PASSWORD: MASK, SPRING_KAFKA_BOOTSTRAP_SERVERS: 'localhost:9092' } } });
+  await userEvent.type(section(QA2).getByLabelText('Redis host'), 'draft');
+  await userEvent.click(within(screen.getByRole('group', { name: 'Environment to edit' })).getByRole('button', { name: 'Prod' }));
+  const prod = section('Prod addresses and logins');
+  expect(screen.queryByRole('region', { name: QA2 })).toBeNull();
+  expect(prod.queryByLabelText('Kafka brokers')).toBeNull();
+  await userEvent.type(prod.getByLabelText('Database username'), 'ro');
+  await save('Prod addresses and logins');
+  expect(api.patchConfig).toHaveBeenLastCalledWith({ environments: { prod: { SPRING_DATASOURCE_USERNAME: 'ro' } } });
+  await userEvent.click(within(screen.getByRole('group', { name: 'Environment to edit' })).getByRole('button', { name: 'QA2' }));
+  expect((section(QA2).getByLabelText('Redis host') as HTMLInputElement).value).toBe('draft');
 });
-test('global: blank and repeated names are refused', async () => {
+test('variables for every service: blank and repeated names are refused', async () => {
+  const name = 'Variables for every service';
   show(withEnv({ X: '1' }));
-  const g = section('Addresses and logins');
+  const g = section(name);
   await userEvent.click(g.getByRole('button', { name: 'Add variable' }));
   await userEvent.type(g.getAllByLabelText('Value').at(-1)!, 'v');
-  await save('Addresses and logins');
+  await save(name);
   expect(g.getByRole('alert').textContent).toMatch(/needs a name/);
   await userEvent.type(g.getAllByLabelText('Name').at(-1)!, 'X');
-  await save('Addresses and logins');
+  await save(name);
   expect(g.getByRole('alert').textContent).toMatch(/X is listed twice/);
   expect(api.patchConfig).not.toHaveBeenCalled();
 });
 test('unsaved edits survive live updates; untouched fields follow them', async () => {
-  const update = show(withEnv({ X: '1' }));
-  update(withEnv({ X: '2' }));
-  expect((section('Addresses and logins').getByLabelText('Value') as HTMLInputElement).value).toBe('2');
-  await userEvent.type(section('Addresses and logins').getByLabelText('Kafka brokers'), 'k');
-  update(withEnv({ X: '3' }));
-  expect((section('Addresses and logins').getByLabelText('Kafka brokers') as HTMLInputElement).value).toBe('k');
+  const field = () => section(QA2).getByLabelText('Kafka brokers') as HTMLInputElement;
+  const update = show(withAddresses({ SPRING_KAFKA_BOOTSTRAP_SERVERS: '1' }));
+  update(withAddresses({ SPRING_KAFKA_BOOTSTRAP_SERVERS: '2' }));
+  expect(field().value).toBe('2');
+  await userEvent.type(field(), 'k');
+  update(withAddresses({ SPRING_KAFKA_BOOTSTRAP_SERVERS: '3' }));
+  expect(field().value).toBe('2k');
 });
 test('a refused save shows the reason and keeps the edit', async () => {
   vi.mocked(api.patchConfig).mockRejectedValue(new ApiError('Nope.', 'BAD_CONFIG'));
   show(withEnv({}));
-  await userEvent.type(section('Addresses and logins').getByLabelText('Kafka brokers'), 'k');
-  await save('Addresses and logins');
-  await waitFor(() => expect(section('Addresses and logins').getByRole('alert').textContent).toBe('Nope.'));
-  expect((section('Addresses and logins').getByLabelText('Kafka brokers') as HTMLInputElement).value).toBe('k');
+  await userEvent.type(section(QA2).getByLabelText('Kafka brokers'), 'k');
+  await save(QA2);
+  await waitFor(() => expect(section(QA2).getByRole('alert').textContent).toBe('Nope.'));
+  expect((section(QA2).getByLabelText('Kafka brokers') as HTMLInputElement).value).toBe('k');
 });
 test('hosts: matched automatically, collapsed, and only exceptions are saved', async () => {
   show(state([view('a'), view('b')]));
@@ -92,19 +103,19 @@ test('service: runner fields, database keys, properties, variables and command',
   expect(api.patchService).toHaveBeenCalledWith('a', { settings: { jdk: '/j17' }, env: {}, properties: { 'x.y': '1', 'spring.datasource.url': 'jdbc:mysql://m/d' }, commandOverride: 'run me' });
 });
 test('Kafka and Redis: choosing Local saves it and starts the container; trouble shows', async () => {
-  const s = withEnv({ SPRING_KAFKA_BOOTSTRAP_SERVERS: 'shared:9094' });
+  const s = withAddresses({ SPRING_KAFKA_BOOTSTRAP_SERVERS: 'shared:9094' });
   const update = show(s);
   const kafka = () => within(screen.getByRole('group', { name: 'Kafka' }));
-  expect(kafka().getByText('shared:9094')).toBeTruthy();
+  expect(kafka().getByText('the address of their environment')).toBeTruthy();
   await userEvent.click(kafka().getByRole('button', { name: 'Local' }));
   expect(api.patchConfig).toHaveBeenCalledWith({ local: { kafka: true } });
   await waitFor(() => expect(api.startContainer).toHaveBeenCalledWith('kafka'));
-  const on = withEnv({ SPRING_KAFKA_BOOTSTRAP_SERVERS: 'shared:9094' });
+  const on = withAddresses({ SPRING_KAFKA_BOOTSTRAP_SERVERS: 'shared:9094' });
   on.config.local.kafka = true;
   on.containers = { ...on.containers, docker: 'off', kafka: { status: 'stopped', address: 'localhost:9092', error: 'Port 9092 is already in use.' } };
   update(on);
   expect(kafka().getByText('localhost:9092')).toBeTruthy();
   expect(kafka().getByRole('alert').textContent).toMatch(/9092/);
   expect(screen.getByText(/Open Docker Desktop/)).toBeTruthy();
-  expect(section('Addresses and logins').getByText('Not used while the local one is on.')).toBeTruthy();
+  expect(section(QA2).getByText('Not used while the local one is on.')).toBeTruthy();
 });

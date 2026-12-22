@@ -23,11 +23,12 @@ It never changes a service's source or config files. All settings are passed in 
 | Run | Start, stop and restart one service or all the ticked ones. There is no limit except your machine's memory |
 | Watch | Status, git branch, port and memory of each service, and the free memory of the machine |
 | Read logs | Live logs in tabs or side by side, with search and level filters |
-| Connect | Set the database and Kafka once for every service, or differently for one |
+| Connect | Set the database, Kafka and Redis once for every service, or differently for one. Run Kafka and Redis in Docker with one click |
 | Route | Calls between services reach your local copies without changing any code |
+| Look | Five themes, and a search by service name or branch |
 | Adjust | Port, Java version, JVM arguments, any Spring property, variables and the start command, for each service |
 
-It does not start MySQL, Kafka or Redis for you. Maven, Node and Docker services are not supported yet, but can be added as [runners](#adding-a-runner).
+It does not start MySQL for you. Maven, Node and Docker services are not supported yet, but can be added as [runners](#adding-a-runner).
 
 ## Set up
 
@@ -36,6 +37,7 @@ You need:
 - **Node 24 or newer.** Check with `node -v`.
 - **A JDK that suits your services.** The newest installed JDK 11 is chosen by default, or the newest JDK if there is no 11.
 - **Your service repos in one folder**, each with its Gradle wrapper (`gradlew`).
+- **Docker Desktop**, only if you want local Kafka or Redis.
 - **Access to whatever the services need**, such as the company VPN, a database and Kafka.
 
 Then, in this folder:
@@ -59,8 +61,8 @@ These variables change the defaults, for example `DASHBOARD_PORT=4500 npm start`
 ## Start your first services
 
 1. Enter the full path of the folder that holds your repos and choose **Scan folder**.
-2. Open **Settings** and fill in **Global**: Kafka brokers, database URL, username and password. Choose **Save**.
-3. Look at the **Database** and **Kafka** lines under the services you want. They show where each one will connect.
+2. Open **Global settings**. Choose **Shared** or **Local** for Kafka and Redis, fill in the addresses and logins, and choose **Save**.
+3. Look at the **Database**, **Kafka** and **Redis** lines under the services you want. They show where each one will connect.
 4. Tick those services and choose **Start selected**. Their logs open by themselves.
 5. Wait for **Healthy**. The first build of a service takes longest.
 6. Call a service at `http://localhost:<port>`, using the port in its row.
@@ -71,30 +73,46 @@ These variables change the defaults, for example `DASHBOARD_PORT=4500 npm start`
 
 **A service uses the database and Kafka from its own config unless you override them.** A service that listens to Kafka will consume real messages from the broker it connects to. If others use the same topics and consumer groups there, it takes some of their messages. Check the row before you start.
 
-Only the database and Kafka are shown. Other connections, such as Redis and outside HTTPS addresses, still come from the service's own config. To change Redis for every service, add `SPRING_REDIS_HOST` under **Settings > Global**.
+Only the database, Kafka and Redis are shown. Other connections, such as outside HTTPS addresses, still come from the service's own config.
 
 ## Settings
 
-Choose **Save** in each section you change. A running service keeps its old values, and its row says **Restart to apply changes**.
+**Global settings** is at the top of the page. For one service, choose **Edit** in its row. Choose **Save** in each section you change. A running service keeps its old values, and its row says **Restart to apply changes**.
 
-### Global: every service
+### Local or shared Kafka and Redis
+
+Each has a switch in **Global settings**:
+
+- **Shared** uses the address you enter, or each service's own if you leave it empty.
+- **Local** uses a container on this machine: Kafka at `localhost:9092`, Redis at `localhost:6379`. Your shared address is kept for when you switch back.
+
+Local containers start by themselves when a service needs them. The first time, Docker downloads them. They keep running after the dashboard stops, and keep their data until the containers are removed. To remove them:
+
+```bash
+docker compose -f docker/compose.yml down
+```
+
+Local Kafka starts empty and has none of the messages from a shared one. Topics are created as services need them, with one copy each. A Kafka or Redis address set for one service wins over the switch.
+
+### Addresses and logins: every service
 
 | Setting | What happens |
 |---|---|
 | Kafka brokers | Sent to the keys each service really uses, not only the standard one |
+| Redis host | Sent to every service that uses Redis |
 | Database URL | Supplies the host and port only, for example `jdbc:mysql://localhost:3306`. Each service keeps its own database name and URL parameters |
 | Database username and password | Sent to every database key. The login needs access to every database you use |
 | Variables for every service | Passed on as they are |
 
 ### Service: one service
 
-Choose **Edit** in a row. These values win over the global ones.
+These values win over the global ones.
 
 | Setting | Use |
 |---|---|
 | Java | The JDK that builds and runs the service |
 | JVM arguments | Default `-Xmx768m`, plus the time zone from the repo's Dockerfile. Raise `-Xmx` if the service runs out of memory |
-| Database and Kafka keys | The service's own keys. A database URL entered here is used in full |
+| Database, Kafka and Redis keys | The service's own keys. A database URL entered here is used in full |
 | Other properties | Any Spring property by its exact name |
 | Variables | Environment variables for this service |
 | Start command | Replaces the build and run steps. Runs in the service's folder |
@@ -120,11 +138,11 @@ Most Feign clients name a host directly, such as `url = "core-service"`, which a
 |---|---|
 | A service running here | It reaches your local copy |
 | A service that is not running | It fails at once with a 502, and the caller's log names the service |
-| The same, with a URL under **Settings > Hosts** | It goes to that URL, for example a staging address |
+| The same, with a URL under **Global settings > Hosts** | It goes to that URL, for example a staging address |
 | A full address, such as `api.example.com` | It goes there as usual |
 | Any HTTPS address | It goes there as usual, without the proxy |
 
-Clients whose address is a setting, such as `${app.user.url}`, are covered by **Settings > Variables**. Map `APP_USER_URL` to a service and it becomes `http://localhost:<port>`.
+Clients whose address is a setting, such as `${app.user.url}`, are covered by **Global settings > Variables**. Map `APP_USER_URL` to a service and it becomes `http://localhost:<port>`.
 
 A custom **start command** does not get the proxy by itself. Its port is in `LOCAL_PROXY_PORT`, for example:
 
@@ -145,9 +163,11 @@ java -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=$LOCAL_PROXY_PORT -jar build/li
 - **Skip build** starts what was built last time. Use it when the code has not changed.
 - **Restart** builds again, so it picks up your code changes, unless **Skip build** is ticked.
 - **Rescan** finds repos you have just cloned. **Change** switches to another folder.
+- **Search** above the list looks at service names and branches. Ticked services stay ticked while hidden.
+- **Theme** at the top changes the colors, and is remembered in this browser.
 - **Tabs** and **Split** show one log or several. Click a service's name to open its log.
 - **INFO**, **WARN** and **ERROR** each show only that level. Stack traces stay with their error. **ALL** also shows debug lines.
-- **Search**: Enter goes to the next match, Shift+Enter to the previous one.
+- **Search** in a log: Enter goes to the next match, Shift+Enter to the previous one.
 - The last 10,000 log lines of each service are kept in memory, and are gone when the dashboard stops.
 
 ## If something goes wrong
@@ -160,9 +180,10 @@ java -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=$LOCAL_PROXY_PORT -jar build/li
 | Build failed | Read the service's log. The build output is there |
 | A service is missing from the list | It needs a Gradle wrapper, the Spring Boot plugin and a `@SpringBootApplication` class. Then choose **Rescan** |
 | Slow start | The row and the log show what it is waiting for |
-| "Port is not open yet" for minutes, with Kafka timeouts in the log | The brokers cannot be reached. The first address may answer and still send you to brokers your network blocks, so check the VPN |
+| "Port is not open yet" for minutes, with Kafka timeouts in the log | The brokers cannot be reached. The first address may answer and still send you to brokers your network blocks, so check the VPN, or switch Kafka to **Local** |
+| Docker is not running | Open Docker Desktop, wait until it is ready, and start the service again |
 | Health check answers 503 | The row names what is down. Fix it, or leave it out of the check as shown under [Service](#service-one-service) |
-| Call blocked, in a log | The service it called is not running. Start it, or give it a URL under **Settings > Hosts** |
+| Call blocked, in a log | The service it called is not running. Start it, or give it a URL under **Global settings > Hosts** |
 | Memory is low | Stop services you do not need, or lower `-Xmx` in **JVM arguments** |
 | Still running from an earlier session | The dashboard was killed. Use the button in the notice |
 | The page says the connection is lost | Check the terminal where you ran `npm start` |
@@ -183,7 +204,7 @@ The dashboard can run commands, so it answers only on this machine and only to i
 | `npm test` | All tests. They use small fake services, never your real ones |
 | `npm run typecheck` | Type checks |
 
-`server/` holds the process, routing and settings code, `client/` the page, and `docs/` the design and plan.
+`server/` holds the process, routing and settings code, `client/` the page, `docker/` the local Kafka and Redis, and `docs/` the design and plan.
 
 ### Adding a runner
 

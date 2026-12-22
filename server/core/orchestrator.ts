@@ -2,9 +2,10 @@ import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { CommandStep, RuntimeConfig, ServiceRunner } from '../runners/types.ts';
-import type { DashboardConfig, DetectedService, Phase, ServiceStatus, ServiceView, Target } from '../types.ts';
+import type { DashboardConfig, DetectedService, LocalName, Phase, ServiceStatus, ServiceView, Target } from '../types.ts';
 import { BuildQueue } from './buildQueue.ts';
 import { maskValue, type ConfigStore } from './config.ts';
+import { LOCAL_ADDRESS, LOCAL_LABEL, LOCAL_NAMES } from './containers.ts';
 import { discover, effectiveRoutes, reconcile } from './discovery.ts';
 import { probe } from './health.ts';
 import { LogBuffer } from './logBuffer.ts';
@@ -36,6 +37,9 @@ interface Entry {
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+const LOCAL_GROUP: Record<LocalName, string> = { kafka: 'messaging', redis: 'cache' };
+const aborted = (signal: AbortSignal) => new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+
 /** The dashboard's own variables, and those npm adds, are not the services' business. */
 function childEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
   const base = Object.entries(process.env).filter(([k]) => !/^(DASHBOARD_|npm_|INIT_CWD$)/i.test(k));
@@ -48,6 +52,7 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
   #runners: ServiceRunner[];
   #survivors: SurvivorStore;
   #timings: Timings;
+  #ensureLocal: (name: LocalName) => Promise<void>;
   #entries = new Map<string, Entry>();
   #builds = new BuildQueue();
   #timers: NodeJS.Timeout[];
@@ -55,11 +60,12 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
   #closing = false;
   scanErrors: { dir: string; message: string }[] = [];
 
-  constructor(deps: { config: ConfigStore; runners: ServiceRunner[]; survivors: SurvivorStore; timings?: Partial<Timings> }) {
+  constructor(deps: { config: ConfigStore; runners: ServiceRunner[]; survivors: SurvivorStore; timings?: Partial<Timings>; ensureLocal?: (name: LocalName) => Promise<void> }) {
     super();
     this.#config = deps.config;
     this.#runners = deps.runners;
     this.#survivors = deps.survivors;
+    this.#ensureLocal = deps.ensureLocal ?? (async () => {});
     this.#timings = { pollMs: 2000, graceMs: 10_000, slowStartMs: 180_000, ...deps.timings };
     this.#timers = [setInterval(() => void this.#measure(), 5000)];
     for (const t of this.#timers) t.unref();
@@ -203,6 +209,14 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
       const env = await runner.getEnv(service, rc);
       for (const warning of env.warnings) log.system(`Warning: ${warning}`);
 
+      for (const name of LOCAL_NAMES) {
+        if (!config.local[name] || !service.propertyHints.some((h) => h.group === LOCAL_GROUP[name])) continue;
+        signal.throwIfAborted();
+        this.#set(entry, 'Starting', { phase: 'building', detail: `Waiting for local ${LOCAL_LABEL[name]}` });
+        await Promise.race([this.#ensureLocal(name), aborted(signal)]);
+      }
+      this.#set(entry, 'Starting', { phase: 'building' });
+
       let step: CommandStep;
       if (saved.commandOverride?.trim()) {
         step = { command: saved.commandOverride, args: [], cwd: service.repoDir, shell: true };
@@ -300,7 +314,7 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
     return {
       port: saved.port, proxyPort,
       settings: { ...service.defaultSettings, ...saved.settings },
-      globalEnv: config.globalEnv, env: { ...mapped, ...saved.env }, properties: saved.properties,
+      globalEnv: config.globalEnv, local: Object.fromEntries(LOCAL_NAMES.filter((n) => config.local[n]).map((n) => [n, LOCAL_ADDRESS[n]])), env: { ...mapped, ...saved.env }, properties: saved.properties,
     };
   }
 

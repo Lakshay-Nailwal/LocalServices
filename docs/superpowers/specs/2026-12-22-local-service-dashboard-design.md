@@ -16,7 +16,7 @@ One local web page to discover, configure, start, stop and watch several backend
 
 ## Non-goals
 
-- Starting MySQL, Kafka or Redis. Remote access, multiple users, deployment.
+- Starting MySQL. Local Kafka and Redis were added on 2026-12-22 at the user's request, as Docker containers. Remote access, multiple users, deployment.
 - Maven, Node and Docker runners. Only the extension point is built now.
 
 ## Anti-goals

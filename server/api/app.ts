@@ -3,13 +3,15 @@ import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import express, { type ErrorRequestHandler } from 'express';
 import { ConfigError, unmaskInto, type ConfigStore } from '../core/config.ts';
+import { LOCAL_NAMES, type LocalContainers } from '../core/containers.ts';
 import { StartError, type Orchestrator } from '../core/orchestrator.ts';
-import type { DashboardState, HostRoute, ServiceConfig, StartResult } from '../types.ts';
+import type { DashboardState, HostRoute, LocalName, ServiceConfig, StartResult } from '../types.ts';
 import { isTrusted } from './security.ts';
 
 export interface AppDeps {
   config: ConfigStore;
   orchestrator: Orchestrator;
+  containers: LocalContainers;
   trustedPorts: number[];
   clientDir: string;
   state(): Promise<DashboardState>;
@@ -62,6 +64,7 @@ export function createApp(deps: AppDeps): express.Express {
     const body = requireObject(req.body, 'Settings');
     await config.update((c) => {
       if (body.globalEnv !== undefined) c.globalEnv = unmaskInto(textMap(body.globalEnv, 'Global variables'), c.globalEnv);
+      if (body.local !== undefined) c.local = { ...c.local, ...requireObject(body.local, 'The local choices') };
       if (body.envMappings !== undefined) c.envMappings = textMap(body.envMappings, 'Mapped variables');
       if (body.hostRoutes !== undefined) {
         const routes = Object.entries(requireObject(body.hostRoutes, 'Hosts')).map(([host, value]): [string, HostRoute] => {
@@ -112,6 +115,14 @@ export function createApp(deps: AppDeps): express.Express {
     res.status(202).json({});
   });
   app.post('/api/stop-all', (_req, res) => { void orchestrator.stopAll(); res.status(202).json({}); });
+
+  const localName = (name: string): LocalName => {
+    if (!LOCAL_NAMES.includes(name as LocalName)) throw new ConfigError(`There is no local ${name}.`);
+    return name as LocalName;
+  };
+  // A download may take minutes, so progress and errors show in the state.
+  app.post('/api/containers/:name/start', (req, res) => { void deps.containers.ensure(localName(req.params.name)).catch(() => {}); res.status(202).json({}); });
+  app.post('/api/containers/:name/stop', (req, res) => { void deps.containers.stop(localName(req.params.name)); res.status(202).json({}); });
 
   app.post('/api/survivors/:pid/stop', async (req, res) => {
     if (await deps.stopSurvivor(Number(req.params.pid))) res.status(204).end();

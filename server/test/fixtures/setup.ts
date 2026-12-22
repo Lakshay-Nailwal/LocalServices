@@ -5,16 +5,16 @@ import { onTestFinished } from 'vitest';
 import { ConfigStore } from '../../core/config.ts';
 import { Orchestrator } from '../../core/orchestrator.ts';
 import { SurvivorStore } from '../../core/processes.ts';
-import type { ServiceView } from '../../types.ts';
+import type { LocalName, ServiceView } from '../../types.ts';
 import { freePort, tree, until } from '../helpers.ts';
 import { fakeRunner } from './fakeRunner.ts';
 
-export type Spec = Record<string, { build?: string; args?: string }>;
-export async function setup(repos: Record<string, Spec>, timings = {}) {
+export type Spec = Record<string, { build?: string; args?: string; uses?: string }>;
+export async function setup(repos: Record<string, Spec>, timings = {}, ensureLocal?: (name: LocalName) => Promise<void>) {
   const root = tree(Object.fromEntries(Object.entries(repos).map(([n, s]) => [`${n}/fake.json`, JSON.stringify(s)])));
   const store = await ConfigStore.open(path.join(root, '.state/config.json'));
   await store.update((c) => { c.rootDir = root; });
-  const o = new Orchestrator({ config: store, runners: [fakeRunner], survivors: new SurvivorStore(path.join(root, '.state/processes.json')), timings: { pollMs: 30, graceMs: 1500, slowStartMs: 60_000, ...timings } });
+  const o = new Orchestrator({ config: store, runners: [fakeRunner], ensureLocal, survivors: new SurvivorStore(path.join(root, '.state/processes.json')), timings: { pollMs: 30, graceMs: 1500, slowStartMs: 60_000, ...timings } });
   onTestFinished(() => o.close());
   await o.rescan();
   const ids = o.views().map((v) => v.service.id);

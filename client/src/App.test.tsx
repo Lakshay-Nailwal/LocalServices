@@ -54,3 +54,17 @@ test('tabs show one log, split shows all open ones, and closing stops following'
   expect(client.unfollow).toHaveBeenCalledWith('a');
   expect(shown()).toEqual(['b']);
 });
+test('the theme changes at once and is remembered', async () => {
+  start(state([view('a')]));
+  await userEvent.selectOptions(screen.getByLabelText('Theme'), 'Dusk');
+  expect(document.documentElement.dataset.theme).toBe('dusk');
+  expect(localStorage.getItem('dashboard-theme')).toBe('dusk');
+});
+test('global settings are a page of their own, and unsaved edits survive leaving it', async () => {
+  start(state([view('a')]));
+  await userEvent.click(screen.getByRole('button', { name: 'Global settings' }));
+  await userEvent.type(screen.getByLabelText('Redis host'), 'r');
+  await userEvent.click(screen.getByRole('button', { name: 'Back to logs' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Global settings' }));
+  expect((screen.getByLabelText('Redis host') as HTMLInputElement).value).toBe('r');
+});

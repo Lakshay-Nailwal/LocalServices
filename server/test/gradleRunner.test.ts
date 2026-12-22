@@ -179,6 +179,20 @@ spring:
       { label: 'Database', value: 'mine/z', source: 'service' }, { label: 'Kafka', value: 'mine:9092', source: 'service' },
     ]);
   });
+  test('local Kafka and Redis replace the shared addresses, but not a per-service value', async () => {
+    const own = 'spring: { redis: { host: old, port: 1 }, cloud.stream: { kafka.binder: { brokers: "old:9092", replicationFactor: 3 }, bindings.x.producer.replicationFactor: 2 } }\ntransaction-outbox: { kafka-bootstrap-servers: "old:9092" }';
+    const over = { local: { kafka: 'localhost:9092', redis: 'localhost:6379' }, globalEnv: { SPRING_KAFKA_BOOTSTRAP_SERVERS: 'shared:9094', SPRING_REDIS_HOST: 'shared' } };
+    const e = await env(over, own);
+    expect(e.json).toEqual({
+      'server.port': '8085', 'spring.cloud.stream.kafka.binder.brokers': 'localhost:9092', 'transaction-outbox.kafka-bootstrap-servers': 'localhost:9092',
+      'spring.cloud.stream.kafka.binder.replicationFactor': '1', 'spring.cloud.stream.bindings.x.producer.replicationFactor': '1',
+    });
+    expect(e.run).toMatchObject({ SPRING_REDIS_HOST: 'localhost', SPRING_REDIS_PORT: '6379', SPRING_KAFKA_BOOTSTRAP_SERVERS: 'localhost:9092' });
+    const [s] = await detect(single({ [`svc/${yml()}`]: own }));
+    expect(await runner.describeTargets!(s!, rc(over))).toEqual([{ label: 'Kafka', value: 'localhost:9092', source: 'local' }, { label: 'Redis', value: 'localhost', source: 'local' }]);
+    expect(await runner.describeTargets!(s!, rc({ ...over, properties: { 'spring.redis.host': 'mine' } }))).toContainEqual({ label: 'Redis', value: 'mine', source: 'service' });
+    expect(await runner.describeTargets!(s!, rc({ globalEnv: over.globalEnv }))).toContainEqual({ label: 'Redis', value: 'shared', source: 'global' });
+  });
   test('a variable set for every service shows as global', async () => {
     const [s] = await detect(single({ [`svc/${yml()}`]: 'x: { hikari: { jdbc-url: "jdbc:mysql://old/a" } }' }));
     expect(await runner.describeTargets!(s!, rc({ globalEnv: { X_HIKARI_JDBC_URL: 'jdbc:mysql://all/z' } }))).toEqual([{ label: 'Database', value: 'all/z', source: 'global' }]);

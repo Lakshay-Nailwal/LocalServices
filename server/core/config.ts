@@ -9,7 +9,7 @@ export class ConfigError extends Error {}
 const SECRET = /password|passwd|(^|[^a-z])pass($|[^a-z])|secret|token|credential|api[-_.]?key|access[-_.]?key|private[-_.]?key/i;
 export const isSecretKey = (key: string): boolean => SECRET.test(key);
 
-const empty = (): DashboardConfig => ({ version: 1, rootDir: null, globalEnv: {}, hostRoutes: {}, envMappings: {}, services: {} });
+const empty = (): DashboardConfig => ({ version: 1, rootDir: null, globalEnv: {}, local: { kafka: false, redis: false }, hostRoutes: {}, envMappings: {}, services: {} });
 
 function check(ok: unknown, message: string): asserts ok { if (!ok) throw new ConfigError(message); }
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -29,6 +29,7 @@ function validate(c: DashboardConfig): void {
   check(isObject(c) && c.version === 1, 'Unknown config format.');
   check(c.rootDir === null || typeof c.rootDir === 'string', 'The root folder must be a path.');
   checkMap(c.globalEnv, 'global variables', VARIABLE);
+  check(isObject(c.local) && typeof c.local.kafka === 'boolean' && typeof c.local.redis === 'boolean', 'The local Kafka and Redis choices are not valid.');
   checkMap(c.envMappings, 'mapped variables', VARIABLE);
   check(isObject(c.hostRoutes), 'Hosts must be a list.');
   for (const [host, route] of Object.entries(c.hostRoutes)) {

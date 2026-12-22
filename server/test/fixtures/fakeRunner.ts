@@ -12,7 +12,7 @@ export const fakeRunner: ServiceRunner = {
     const repo = path.basename(dir);
     return Object.entries(JSON.parse(text) as Record<string, Record<string, string>>).map(([module, settings]) => ({
       id: module ? `${repo}:${module}` : repo, runnerType: 'fake', runnerLabel: 'Fake', repoDir: dir, moduleDir: dir, hostAliases: module ? [] : [repo],
-      defaultSettings: settings, settingFields: [{ key: 'args', label: 'Arguments' }], propertyHints: [],
+      defaultSettings: settings, settingFields: [{ key: 'args', label: 'Arguments' }], propertyHints: settings.uses ? [{ key: 'x', group: settings.uses as 'messaging' | 'cache', secret: false }] : [],
     }));
   },
   async buildCommand(service, rc) {

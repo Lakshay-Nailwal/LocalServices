@@ -1,4 +1,4 @@
-import type { DashboardConfig, DashboardState, ServiceConfig, StartResult } from '../../server/types.ts';
+import type { DashboardConfig, DashboardState, LocalName, ServiceConfig, StartResult } from '../../server/types.ts';
 
 export class ApiError extends Error {
   code: string;
@@ -26,13 +26,15 @@ const service = (id: string) => `services/${encodeURIComponent(id)}`;
 export const api = {
   setRoot: (rootDir: string) => request<DashboardState>('PUT', 'root', { rootDir }),
   rescan: () => request<DashboardState>('POST', 'rescan'),
-  patchConfig: (change: Partial<Pick<DashboardConfig, 'globalEnv' | 'hostRoutes' | 'envMappings'>>) => request<DashboardState>('PATCH', 'config', change),
+  patchConfig: (change: Partial<Pick<DashboardConfig, 'globalEnv' | 'hostRoutes' | 'envMappings'>> & { local?: Partial<Record<LocalName, boolean>> }) => request<DashboardState>('PATCH', 'config', change),
   patchService: (id: string, change: Partial<ServiceConfig>) => request<DashboardState>('PATCH', service(id), change),
   start: (ids: string[], skipBuild: boolean) => request<{ results: StartResult[] }>('POST', 'start', { ids, skipBuild }),
   restart: (id: string, skipBuild: boolean) => request<void>('POST', `${service(id)}/restart`, { skipBuild }),
   stop: (ids: string[]) => request<void>('POST', 'stop', { ids }),
   stopAll: () => request<void>('POST', 'stop-all'),
   clearLogs: (id: string) => request<void>('DELETE', `${service(id)}/logs`),
+  startContainer: (name: LocalName) => request<void>('POST', `containers/${name}/start`),
+  stopContainer: (name: LocalName) => request<void>('POST', `containers/${name}/stop`),
   stopSurvivor: (pid: number) => request<void>('POST', `survivors/${pid}/stop`),
 };
 

@@ -1,5 +1,6 @@
-import type { DashboardState, HostRoute, ServiceView } from '../../../server/types.ts';
+import type { DashboardState, HostRoute, LocalName, ServiceView } from '../../../server/types.ts';
 import { api } from '../api.ts';
+import { Connections } from './Connections.tsx';
 import { Field, fromRows, isSecret, KeyValueRows, Section, TextInput, toRows, useDraft, type Row } from './form.tsx';
 
 const omit = (map: Record<string, string>, keys: string[]) => Object.fromEntries(Object.entries(map).filter(([k]) => !keys.includes(k)));
@@ -18,11 +19,12 @@ function ServicePicker({ state, value, onChange, blank }: { state: DashboardStat
 }
 
 const GLOBAL_FIELDS = [
-  { key: 'SPRING_KAFKA_BOOTSTRAP_SERVERS', label: 'Kafka brokers', placeholder: 'localhost:9092' },
+  { key: 'SPRING_KAFKA_BOOTSTRAP_SERVERS', label: 'Kafka brokers', placeholder: 'localhost:9092', local: 'kafka' },
+  { key: 'SPRING_REDIS_HOST', label: 'Redis host', placeholder: 'localhost', local: 'redis' },
   { key: 'SPRING_DATASOURCE_URL', label: 'Database URL', placeholder: 'jdbc:mysql://localhost:3306', note: 'Only the host and port are used. Each service keeps its own database name.' },
   { key: 'SPRING_DATASOURCE_USERNAME', label: 'Database username' },
   { key: 'SPRING_DATASOURCE_PASSWORD', label: 'Database password' },
-];
+] as { key: string; label: string; placeholder?: string; note?: string; local?: LocalName }[];
 const GLOBAL_KEYS = GLOBAL_FIELDS.map((f) => f.key);
 
 function GlobalSection({ state }: { state: DashboardState }) {
@@ -34,9 +36,9 @@ function GlobalSection({ state }: { state: DashboardState }) {
     settle();
   };
   return (
-    <Section name="Global" dirty={dirty} onSave={save} intro="Services use the database and Kafka from their own config unless you override them here. Workers will consume real messages.">
+    <Section name="Addresses and logins" dirty={dirty} onSave={save} intro="Services use the database and Kafka from their own config unless you override them here. Workers will consume real messages.">
       {GLOBAL_FIELDS.map((f) => (
-        <Field key={f.key} label={f.label} note={f.note}>
+        <Field key={f.key} label={f.label} note={f.local && state.config.local[f.local] ? 'Not used while the local one is on.' : f.note}>
           <TextInput secret={isSecret(f.key)} placeholder={f.placeholder} value={draft.fixed[f.key] ?? ''} onChange={(v) => setDraft({ ...draft, fixed: { ...draft.fixed, [f.key]: v } })} />
         </Field>
       ))}
@@ -169,16 +171,26 @@ function ServiceSection({ view }: { view: ServiceView }) {
   );
 }
 
-export function SettingsPanel({ state, serviceId, onService }: { state: DashboardState; serviceId: string | null; onService(id: string): void }) {
-  const view = state.services.find((s) => s.service.id === serviceId) ?? state.services[0];
+export function GlobalSettings({ state }: { state: DashboardState }) {
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-6">
-      {view && <><label className="block max-w-sm"><span className="mb-1 block text-xs text-quiet">Settings for one service</span>
-        <select className="field" value={view.service.id} onChange={(e) => onService(e.target.value)}>{state.services.map((s) => <option key={s.service.id}>{s.service.id}</option>)}</select></label>
-        <ServiceSection key={view.service.id} view={view} /></>}
+    <div className="mx-auto max-w-3xl space-y-8 p-6">
+      <h1 className="text-xl font-semibold">Global settings</h1>
+      <Connections state={state} />
       <GlobalSection state={state} />
       <HostsSection state={state} />
       <VariablesSection state={state} />
+    </div>
+  );
+}
+
+export function ServiceSettings({ state, serviceId, onService }: { state: DashboardState; serviceId: string | null; onService(id: string): void }) {
+  const view = state.services.find((s) => s.service.id === serviceId) ?? state.services[0];
+  if (!view) return null;
+  return (
+    <div className="mx-auto max-w-3xl space-y-6 p-6">
+      <label className="block max-w-sm"><span className="mb-1 block text-xs text-quiet">Settings for one service</span>
+        <select className="field" value={view.service.id} onChange={(e) => onService(e.target.value)}>{state.services.map((s) => <option key={s.service.id}>{s.service.id}</option>)}</select></label>
+      <ServiceSection key={view.service.id} view={view} />
     </div>
   );
 }

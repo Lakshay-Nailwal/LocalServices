@@ -11,6 +11,16 @@ const GLOBAL_KAFKA = 'SPRING_KAFKA_BOOTSTRAP_SERVERS';
 /** Global values that are rewritten to each service's own keys and never passed on as they are. */
 export const REWRITTEN = [GLOBAL_URL, GLOBAL_USER, GLOBAL_PASSWORD];
 
+/** The shared values, with the local containers in place of what they replace. */
+export function sharedValues(rc: RuntimeConfig): Record<string, string> {
+  const [host = '', port = ''] = rc.local?.redis?.split(':') ?? [];
+  return {
+    ...rc.globalEnv,
+    ...(rc.local?.kafka ? { [GLOBAL_KAFKA]: rc.local.kafka } : {}),
+    ...(rc.local?.redis ? { SPRING_REDIS_HOST: host, SPRING_REDIS_PORT: port } : {}),
+  };
+}
+
 type Values = Map<string, string>;
 
 function flatten(node: unknown, prefix: string, out: Values): void {
@@ -52,6 +62,7 @@ export function findHints(values: Values): PropertyHint[] {
   return [...values.keys()].flatMap((key): PropertyHint[] => {
     const leaf = leafOf(key);
     if (leaf.endsWith('bootstrapservers') || (leaf === 'brokers' && /kafka/i.test(key))) return [{ key, group: 'messaging', secret: false }];
+    if (/(^|\.)redis\.host$/i.test(key)) return [{ key, group: 'cache', secret: false }];
     const credential = leaf === 'username' || leaf === 'password';
     if (!isUrlKey(key) && !credential) return [];
     const known = databases.has(parentOf(key)) || /datasource/i.test(key);
@@ -65,8 +76,8 @@ function variableIn(env: Record<string, string>, key: string): string | undefine
   return names.find((name) => Object.hasOwn(env, name));
 }
 /** The same for a variable set for every service, apart from those applyGlobals translates. */
-function sharedVariable(rc: RuntimeConfig, key: string): string | undefined {
-  const name = variableIn(rc.globalEnv, key);
+function sharedVariable(shared: Record<string, string>, key: string): string | undefined {
+  const name = variableIn(shared, key);
   return name && ![...REWRITTEN, GLOBAL_KAFKA].includes(name) ? name : undefined;
 }
 
@@ -80,24 +91,27 @@ const JDBC = /^(jdbc:(?:[a-z0-9]+:)+\/\/)([^/?;]+)(.*)$/i;
 export function applyGlobals(values: Values, hints: PropertyHint[], rc: RuntimeConfig): { properties: Record<string, string>; warnings: string[] } {
   const properties: Record<string, string> = {};
   const warnings: string[] = [];
-  const url = rc.globalEnv[GLOBAL_URL]?.trim();
+  const all = sharedValues(rc);
+  const url = all[GLOBAL_URL]?.trim();
   const host = url ? globalHost(url) : null;
   if (url && !host) warnings.push('The global database URL has no host, so it is not used.');
 
   for (const { key, group } of hints) {
-    if (Object.hasOwn(rc.properties, key) || variableIn(rc.env, key) || sharedVariable(rc, key)) continue;
+    if (Object.hasOwn(rc.properties, key) || variableIn(rc.env, key) || sharedVariable(all, key) || group === 'cache') continue;
     if (group === 'messaging') {
-      if (rc.globalEnv[GLOBAL_KAFKA]) properties[key] = rc.globalEnv[GLOBAL_KAFKA];
+      if (all[GLOBAL_KAFKA]) properties[key] = all[GLOBAL_KAFKA];
     } else if (isUrlKey(key)) {
       if (!host) continue;
       const own = JDBC.exec(values.get(key) ?? '');
       if (own) properties[key] = `${own[1]}${host}${own[3]}`;
       else warnings.push(`The global database is not applied to ${key}, because its current value has an unusual format. Set it for this service to change it.`);
     } else {
-      const value = rc.globalEnv[leafOf(key) === 'password' ? GLOBAL_PASSWORD : GLOBAL_USER];
+      const value = all[leafOf(key) === 'password' ? GLOBAL_PASSWORD : GLOBAL_USER];
       if (value) properties[key] = value;
     }
   }
+  // One local broker can hold only one copy of a topic.
+  if (rc.local?.kafka) for (const key of values.keys()) if (leafOf(key) === 'replicationfactor') properties[key] = '1';
   return { properties: { ...properties, ...rc.properties }, warnings };
 }
 
@@ -109,17 +123,19 @@ function describeUrl(url: string): string | null {
 
 export function targetsOf(values: Values, hints: PropertyHint[], rc: RuntimeConfig): Target[] {
   const { properties } = applyGlobals(values, hints, rc);
+  const all = sharedValues(rc);
   const seen = new Set<string>();
   const targets: Target[] = [];
   for (const { key, group } of hints) {
     if (group === 'datasource' && !isUrlKey(key)) continue;
     const mine = rc.properties[key] ?? rc.env[variableIn(rc.env, key) ?? ''];
-    const shared = properties[key] ?? rc.globalEnv[sharedVariable(rc, key) ?? ''];
+    const shared = properties[key] ?? all[sharedVariable(all, key) ?? ''];
+    const local = group === 'messaging' ? rc.local?.kafka : group === 'cache' ? rc.local?.redis : undefined;
     const value = mine ?? shared ?? values.get(key) ?? '';
     if (!value) continue;
-    const source = mine !== undefined ? 'service' : shared !== undefined ? 'global' : 'own file';
-    const label = group === 'messaging' ? 'Kafka' : 'Database';
-    const shown = group === 'messaging' ? value : describeUrl(value) ?? 'unusual format, not shown';
+    const source = mine !== undefined ? 'service' : shared !== undefined ? (local ? 'local' : 'global') : 'own file';
+    const label = { messaging: 'Kafka', cache: 'Redis', datasource: 'Database' }[group];
+    const shown = group !== 'datasource' ? value : describeUrl(value) ?? 'unusual format, not shown';
     if (seen.has(label + shown)) continue;
     seen.add(label + shown);
     targets.push({ label, value: shown, source });

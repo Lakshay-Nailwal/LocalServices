@@ -5,7 +5,7 @@ import type { DetectedService, Jdk } from '../../types.ts';
 import type { ServiceRunner } from '../types.ts';
 import { dockerTimeZone, findApps, IRREGULAR_HOSTS } from './detect.ts';
 import { defaultJdk, listJdks } from './jdk.ts';
-import { applyGlobals, findHints, readOwnConfig, REWRITTEN, targetsOf } from './springConfig.ts';
+import { applyGlobals, findHints, readOwnConfig, REWRITTEN, sharedValues, targetsOf } from './springConfig.ts';
 
 /** Splits on spaces, keeping quoted parts together. */
 export function splitArgs(text: string): string[] {
@@ -80,7 +80,7 @@ export function gradleSpringBootRunner(deps: {
       const { values } = await readOwnConfig(service.moduleDir);
       const { properties, warnings } = applyGlobals(values, service.propertyHints, rc);
       const java: Record<string, string> = rc.settings.jdkHome ? { JAVA_HOME: rc.settings.jdkHome } : {};
-      const shared = Object.fromEntries(Object.entries(rc.globalEnv).filter(([k]) => !REWRITTEN.includes(k)));
+      const shared = Object.fromEntries(Object.entries(sharedValues(rc)).filter(([k]) => !REWRITTEN.includes(k)));
       return {
         prepare: java,
         run: {

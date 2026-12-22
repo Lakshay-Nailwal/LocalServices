@@ -3,9 +3,14 @@ export type ServiceStatus = 'Stopped' | 'Starting' | 'Healthy' | 'Crashed';
 export type Phase = 'building' | 'booting';
 export type LogLevel = 'TRACE' | 'DEBUG' | 'INFO' | 'WARN' | 'ERROR';
 
-export interface PropertyHint { key: string; group: 'datasource' | 'messaging'; secret: boolean }
+export interface PropertyHint { key: string; group: 'datasource' | 'messaging' | 'cache'; secret: boolean }
 export interface SettingField { key: string; label: string; options?: string[] }
-export interface Target { label: string; value: string; source: 'service' | 'global' | 'own file' }
+export interface Target { label: string; value: string; source: 'service' | 'local' | 'global' | 'own file' }
+
+/** What the dashboard can run in Docker. */
+export type LocalName = 'kafka' | 'redis';
+export interface ContainerView { status: 'stopped' | 'starting' | 'running'; address: string; error?: string }
+export interface ContainersView { docker: 'ready' | 'off' | 'missing'; kafka: ContainerView; redis: ContainerView }
 
 export interface DetectedService {
   /** "inward-service", or "bookkeeper:api" when one repo holds several apps. */
@@ -37,6 +42,8 @@ export interface DashboardConfig {
   version: 1;
   rootDir: string | null;
   globalEnv: Record<string, string>;
+  /** True sends every service to the local container instead of the shared address. */
+  local: Record<LocalName, boolean>;
   hostRoutes: Record<string, HostRoute>;
   /** Variable name to service id. */
   envMappings: Record<string, string>;
@@ -83,6 +90,7 @@ export interface DashboardState {
   services: ServiceView[];
   scanErrors: { dir: string; message: string }[];
   survivors: { serviceId: string; pid: number }[];
+  containers: ContainersView;
   freeMemoryMb: number;
   lowMemory: boolean;
   notices: string[];

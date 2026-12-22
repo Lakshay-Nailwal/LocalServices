@@ -1,4 +1,4 @@
-import type { DetectedService, Target } from '../types.ts';
+import type { DetectedService, LocalName, Target } from '../types.ts';
 
 export interface CommandStep { command: string; args: string[]; cwd: string; shell?: boolean }
 
@@ -16,6 +16,8 @@ export interface RuntimeConfig {
   settings: Record<string, string>;
   /** Shared values, before mappings and per-service values. */
   globalEnv: Record<string, string>;
+  /** Addresses of the local containers in use. They replace the shared values. */
+  local?: Partial<Record<LocalName, string>>;
   /** Mappings, then per-service values. */
   env: Record<string, string>;
   properties: Record<string, string>;

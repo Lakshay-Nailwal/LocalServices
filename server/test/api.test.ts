@@ -190,3 +190,12 @@ test('nothing can start while the dashboard is closing', async () => {
   await closing;
   expect(t.d.orchestrator.views().map((v) => v.status)).toEqual(['Stopped', 'Stopped']);
 });
+test('local Kafka and Redis: the choice is saved, and Docker trouble shows in the state', async () => {
+  const t = await dashboard();
+  expect((await t.state()).config.local).toEqual({ kafka: false, redis: false });
+  expect((await t.call('PATCH', '/api/config', { local: { kafka: true } })).body.config.local).toEqual({ kafka: true, redis: false });
+  expect((await t.call('PATCH', '/api/config', { local: { kafka: 'yes' } })).status).toBe(400);
+  expect((await t.call('POST', '/api/containers/mysql/start')).status).toBe(400);
+  expect((await t.call('POST', '/api/containers/kafka/start')).status).toBe(202);
+  await until('the reason', async () => (await t.state()).containers.kafka.error === 'Docker is not installed.');
+});

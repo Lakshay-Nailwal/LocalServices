@@ -82,3 +82,17 @@ test('a tick shows at once, and goes back if it could not be saved', async () =>
   refuse(new Error('x'));
   await waitFor(() => expect(box.checked).toBe(false));
 });
+test('search looks at names and branches, and a long branch is shown in full', async () => {
+  const long = 'SCS-27596-1-28579-28649-29057-SCS-29249-29154';
+  show(state([view('inward-edge', { branch: long }), view('core-service', {}, { selected: true })]));
+  expect(row('inward-edge').getByText(long).className).not.toMatch(/truncate/);
+  const box = screen.getByLabelText('Search services');
+  const ids = () => screen.queryAllByRole('listitem').map((l) => l.getAttribute('aria-label'));
+  await userEvent.type(box, 'CORE');
+  expect(ids()).toEqual(['core-service']);
+  await userEvent.clear(box); await userEvent.type(box, '29154');
+  expect(ids()).toEqual(['inward-edge']);
+  expect(screen.getByText('1 ticked')).toBeTruthy();
+  await userEvent.type(box, 'zzz');
+  expect(screen.getByText(/No service matches/)).toBeTruthy();
+});

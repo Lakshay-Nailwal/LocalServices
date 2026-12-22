@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createApp } from './api/app.ts';
 import { attachSocket } from './api/ws.ts';
 import { ConfigStore, maskConfig } from './core/config.ts';
+import { LocalContainers, type Compose } from './core/containers.ts';
 import { Orchestrator, type Timings } from './core/orchestrator.ts';
 import { SurvivorStore } from './core/processes.ts';
 import { availableMemoryMb, LOW_MEMORY_MB } from './core/system.ts';
@@ -13,6 +14,8 @@ import type { DashboardState } from './types.ts';
 export async function startDashboard(options: {
   /** Holds config.json and .runtime/. */
   home: string; port: number; devPort?: number; clientDir?: string; runners: ServiceRunner[]; timings?: Partial<Timings>;
+  /** Runs docker compose. Without it, local Kafka and Redis are shown as unavailable. */
+  compose?: Compose;
 }) {
   const server = createServer();
   await new Promise<void>((resolve, reject) => {
@@ -26,7 +29,9 @@ export async function startDashboard(options: {
   if (config.recoveredFrom) notices.push(`The saved settings could not be read, so the dashboard started with empty ones. The old file is kept at ${config.recoveredFrom}.`);
   const store = new SurvivorStore(path.join(options.home, '.runtime', 'processes.json'));
   let survivors = await store.findSurvivors();
-  const orchestrator = new Orchestrator({ config, runners: options.runners, survivors: store, timings: options.timings });
+  const containers = new LocalContainers(options.compose ?? (() => Promise.reject(Object.assign(new Error('No Docker'), { code: 'ENOENT' }))));
+  void containers.refresh();
+  const orchestrator = new Orchestrator({ config, runners: options.runners, survivors: store, timings: options.timings, ensureLocal: (name) => containers.ensure(name) });
   await orchestrator.rescan().catch((error: Error) => notices.push(`The root folder could not be scanned: ${error.message}`));
 
   const serverId = randomUUID();
@@ -37,14 +42,14 @@ export async function startDashboard(options: {
     const masked = maskConfig(config.get());
     return {
       serverId, config: masked, services: services.map((s) => ({ ...s, config: masked.services[s.service.id]! })),
-      scanErrors: orchestrator.scanErrors, survivors, notices, freeMemoryMb: memory.mb, lowMemory: memory.mb < LOW_MEMORY_MB,
+      scanErrors: orchestrator.scanErrors, survivors, notices, containers: containers.view(), freeMemoryMb: memory.mb, lowMemory: memory.mb < LOW_MEMORY_MB,
     };
   };
 
   const trustedPorts = [options.port, ...(options.devPort ? [options.devPort] : [])];
   const socket = attachSocket(server, { orchestrator, trustedPorts, state });
   server.on('request', createApp({
-    config, orchestrator, trustedPorts, state, clientDir: options.clientDir ?? '', changed: socket.broadcast,
+    config, orchestrator, containers, trustedPorts, state, clientDir: options.clientDir ?? '', changed: socket.broadcast,
     async stopSurvivor(pid) {
       if (!survivors.some((s) => s.pid === pid)) return false;
       await store.stopSurvivor(pid).catch(() => {});
@@ -54,11 +59,15 @@ export async function startDashboard(options: {
     },
   }));
 
+  containers.on('change', socket.broadcast);
+  const watchDocker = setInterval(() => { if (socket.clients()) void containers.refresh(); }, 5000);
+
   let closing: Promise<void> | undefined;
   return {
     config, orchestrator,
     clients: socket.clients,
     close: () => closing ??= (async () => {
+      clearInterval(watchDocker);
       await orchestrator.close();
       socket.close();
       await new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); });

@@ -14,7 +14,7 @@ const service = (port: number, extra: Partial<ServiceConfig> = {}): ServiceConfi
 describe('ConfigStore', () => {
   test('a missing file gives empty defaults', async () => {
     const store = await ConfigStore.open(file);
-    expect(store.get()).toEqual({ version: 1, rootDir: null, globalEnv: {}, hostRoutes: {}, envMappings: {}, services: {} });
+    expect(store.get()).toEqual({ version: 1, rootDir: null, globalEnv: {}, local: { kafka: false, redis: false }, hostRoutes: {}, envMappings: {}, services: {} });
     expect(store.recoveredFrom).toBeNull();
   });
   test('saves are readable by the owner only and survive a reopen', async () => {

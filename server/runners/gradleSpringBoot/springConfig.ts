@@ -1,0 +1,122 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { parseAllDocuments } from 'yaml';
+import type { PropertyHint, Target } from '../../types.ts';
+import type { RuntimeConfig } from '../types.ts';
+
+const GLOBAL_URL = 'SPRING_DATASOURCE_URL';
+const GLOBAL_USER = 'SPRING_DATASOURCE_USERNAME';
+const GLOBAL_PASSWORD = 'SPRING_DATASOURCE_PASSWORD';
+const GLOBAL_KAFKA = 'SPRING_KAFKA_BOOTSTRAP_SERVERS';
+/** Global values that are rewritten to each service's own keys and never passed on as they are. */
+export const REWRITTEN = [GLOBAL_URL, GLOBAL_USER, GLOBAL_PASSWORD];
+
+type Values = Map<string, string>;
+
+function flatten(node: unknown, prefix: string, out: Values): void {
+  if (Array.isArray(node)) {
+    if (node.every((v) => typeof v !== 'object')) out.set(prefix, node.join(','));
+  } else if (typeof node === 'object' && node !== null) {
+    for (const [k, v] of Object.entries(node)) flatten(v, prefix ? `${prefix}.${k}` : k, out);
+  } else if (node !== null && node !== undefined) out.set(prefix, String(node));
+}
+
+/** The service's own settings. The values stay inside the runner. */
+export async function readOwnConfig(moduleDir: string): Promise<{ values: Values; error?: string }> {
+  const values: Values = new Map();
+  for (const name of ['application.yml', 'application.yaml']) {
+    let text: string;
+    try { text = await readFile(path.join(moduleDir, 'src/main/resources', name), 'utf8'); } catch { continue; }
+    try {
+      for (const doc of parseAllDocuments(text, { uniqueKeys: false })) {
+        if (doc.errors.length) throw new Error('invalid');
+        const own: Values = new Map();
+        flatten(doc.toJS(), '', own);
+        // Documents for one profile do not describe a plain local start.
+        if ([...own.keys()].some((k) => k === 'spring.profiles' || k.startsWith('spring.config.activate'))) continue;
+        for (const [k, v] of own) values.set(k, v);
+      }
+    } catch {
+      return { values: new Map(), error: `${name} could not be read, so database and Kafka settings are not detected.` };
+    }
+  }
+  return { values };
+}
+
+const leafOf = (key: string) => key.slice(key.lastIndexOf('.') + 1).toLowerCase().replaceAll('-', '');
+const isUrlKey = (key: string) => ['url', 'jdbcurl'].includes(leafOf(key));
+
+export function findHints(values: Values): PropertyHint[] {
+  const parentOf = (key: string) => key.slice(0, key.lastIndexOf('.') + 1);
+  const databases = new Set([...values].filter(([k, v]) => isUrlKey(k) && (v.startsWith('jdbc:') || leafOf(k) === 'jdbcurl')).map(([k]) => parentOf(k)));
+  return [...values.keys()].flatMap((key): PropertyHint[] => {
+    const leaf = leafOf(key);
+    if (leaf.endsWith('bootstrapservers') || (leaf === 'brokers' && /kafka/i.test(key))) return [{ key, group: 'messaging', secret: false }];
+    const credential = leaf === 'username' || leaf === 'password';
+    if (!isUrlKey(key) && !credential) return [];
+    const known = databases.has(parentOf(key)) || /datasource/i.test(key);
+    return known ? [{ key, group: 'datasource', secret: leaf === 'password' }] : [];
+  });
+}
+
+/** The variable name Spring accepts for a property. */
+const variableFor = (key: string) => key.replaceAll('-', '').replaceAll('.', '_').toUpperCase();
+
+function globalHost(url: string): string | null {
+  const authority = /\/\/([^/?;]+)/.exec(url)?.[1] ?? (/^[\w.-]+(:\d+)?$/.test(url) ? url : null);
+  return authority?.slice(authority.lastIndexOf('@') + 1) || null;
+}
+const JDBC = /^(jdbc:(?:[a-z0-9]+:)+\/\/)([^/?;]+)(.*)$/i;
+
+/** What the global and per-service values mean for the keys this service really uses. */
+export function applyGlobals(values: Values, hints: PropertyHint[], rc: RuntimeConfig): { properties: Record<string, string>; warnings: string[] } {
+  const properties: Record<string, string> = {};
+  const warnings: string[] = [];
+  const url = rc.globalEnv[GLOBAL_URL]?.trim();
+  const host = url ? globalHost(url) : null;
+  if (url && !host) warnings.push('The global database URL has no host, so it is not used.');
+
+  for (const { key, group } of hints) {
+    const variable = variableFor(key);
+    if (Object.hasOwn(rc.properties, key) || Object.hasOwn(rc.env, variable)) continue;
+    if (Object.hasOwn(rc.globalEnv, variable) && !REWRITTEN.includes(variable)) continue;
+    if (group === 'messaging') {
+      if (rc.globalEnv[GLOBAL_KAFKA]) properties[key] = rc.globalEnv[GLOBAL_KAFKA];
+    } else if (isUrlKey(key)) {
+      if (!host) continue;
+      const own = JDBC.exec(values.get(key) ?? '');
+      if (own) properties[key] = `${own[1]}${host}${own[3]}`;
+      else warnings.push(`The global database is not applied to ${key}, because its current value has an unusual format. Set it for this service to change it.`);
+    } else {
+      const value = rc.globalEnv[leafOf(key) === 'password' ? GLOBAL_PASSWORD : GLOBAL_USER];
+      if (value) properties[key] = value;
+    }
+  }
+  return { properties: { ...properties, ...rc.properties }, warnings };
+}
+
+/** Host and database name, or null when the URL has an unusual format. */
+function describeUrl(url: string): string | null {
+  const m = JDBC.exec(url);
+  return m ? m[2]!.slice(m[2]!.lastIndexOf('@') + 1) + m[3]!.replace(/[?;].*$/, '') : null;
+}
+
+export function targetsOf(values: Values, hints: PropertyHint[], rc: RuntimeConfig): Target[] {
+  const { properties } = applyGlobals(values, hints, rc);
+  const seen = new Set<string>();
+  const targets: Target[] = [];
+  for (const { key, group } of hints) {
+    if (group === 'datasource' && !isUrlKey(key)) continue;
+    const variable = variableFor(key);
+    const mine = rc.properties[key] ?? rc.env[variable];
+    const value = mine ?? properties[key] ?? values.get(key) ?? '';
+    if (!value) continue;
+    const source = mine !== undefined ? 'service' : Object.hasOwn(properties, key) ? 'global' : 'own file';
+    const label = group === 'messaging' ? 'Kafka' : 'Database';
+    const shown = group === 'messaging' ? value : describeUrl(value) ?? 'unusual format, not shown';
+    if (seen.has(label + shown)) continue;
+    seen.add(label + shown);
+    targets.push({ label, value: shown, source });
+  }
+  return targets.sort((a, b) => a.label.localeCompare(b.label));
+}

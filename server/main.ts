@@ -17,6 +17,8 @@ export async function startDashboard(options: {
   home: string; port: number; devPort?: number; clientDir?: string; runners: ServiceRunner[]; timings?: Partial<Timings>;
   /** Runs docker compose. Without it, local Kafka and Redis are shown as unavailable. */
   compose?: Compose;
+  /** Tells the terminal how the start is going. */
+  log?: (message: string) => void;
 }) {
   // Requests that arrive while the folder is still being scanned wait for the app.
   const app = Promise.withResolvers<express.Express>();
@@ -35,11 +37,14 @@ export async function startDashboard(options: {
   const containers = new LocalContainers(options.compose ?? (() => Promise.reject(Object.assign(new Error('No Docker'), { code: 'ENOENT' }))));
   void containers.refresh();
   const orchestrator = new Orchestrator({ config, runners: options.runners, survivors: store, timings: options.timings, ensureLocal: (name) => containers.ensure(name) });
-  await orchestrator.rescan().catch((error: Error) => notices.push(`The root folder could not be scanned: ${error.message}`));
+  let scanned = () => {};
+  /** The page opens at once and shows a skeleton; everything it asks for waits for the first scan. */
+  const ready = new Promise<void>((resolve) => { scanned = resolve; });
 
   const serverId = randomUUID();
   let memory = { mb: 0, at: 0 };
   const state = async (): Promise<DashboardState> => {
+    await ready;
     if (Date.now() - memory.at > 3000) memory = { mb: await availableMemoryMb(), at: Date.now() };
     const services = orchestrator.views();
     const masked = maskConfig(config.get());
@@ -52,7 +57,7 @@ export async function startDashboard(options: {
   const trustedPorts = [options.port, ...(options.devPort ? [options.devPort] : [])];
   const socket = attachSocket(server, { orchestrator, trustedPorts, state });
   app.resolve(createApp({
-    config, orchestrator, containers, trustedPorts, state, clientDir: options.clientDir ?? '', changed: socket.broadcast,
+    config, orchestrator, containers, trustedPorts, ready, state, clientDir: options.clientDir ?? '', changed: socket.broadcast,
     async stopSurvivor(pid) {
       if (!survivors.some((s) => s.pid === pid)) return false;
       await store.stopSurvivor(pid).catch(() => {});
@@ -64,6 +69,18 @@ export async function startDashboard(options: {
 
   containers.on('change', socket.broadcast);
   const watchDocker = setInterval(() => { if (socket.clients()) void containers.refresh(); }, 5000);
+
+  const log = options.log ?? (() => {});
+  const { rootDir } = config.get();
+  const began = Date.now();
+  if (rootDir) log(`Looking for services in ${rootDir}`);
+  await orchestrator.rescan().catch((error: Error) => { notices.push(`The root folder could not be scanned: ${error.message}`); });
+  scanned();
+  const found = orchestrator.views().length;
+  if (rootDir) log(`Found ${found} ${found === 1 ? 'service' : 'services'} in ${((Date.now() - began) / 1000).toFixed(1)}s`);
+  for (const notice of notices) log(notice);
+  for (const e of orchestrator.scanErrors) log(`${e.dir} could not be scanned: ${e.message}`);
+  for (const s of survivors) log(`${s.serviceId} is still running from an earlier session (pid ${s.pid})`);
 
   let closing: Promise<void> | undefined;
   return {

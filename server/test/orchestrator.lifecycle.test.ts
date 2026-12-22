@@ -64,3 +64,8 @@ test('two starts at once launch one process', async () => {
   expect(t.builds()).toEqual(['start a', 'end a']);
   expect(t.text('a').match(/fake pid/g)).toHaveLength(1);
 });
+test('the log says when the service is ready, once', async () => {
+  const t = await setup({ a: { '': {} } });
+  await t.o.start('a'); await t.reach('a', 'Healthy');
+  expect(t.text('a').match(/a loaded successfully in \d+s\. Open http:\/\/localhost:\d+/g)).toHaveLength(1);
+});

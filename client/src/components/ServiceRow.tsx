@@ -66,6 +66,7 @@ export function ServiceRow({ view, error, onStart, onStop, onRestart, onOpen, on
         {view.slowStart && <p className="text-wait">Slow start</p>}
         {notes.map((n) => <p key={n} className={error === n || status === 'Crashed' ? 'break-words text-stop' : 'text-quiet'}>{n}</p>)}
       </div>
+      {status === 'Starting' && <div role="progressbar" aria-label={`${id} is starting`} className="progress mt-2 ml-6" />}
       <div className="mt-2 grid grid-cols-4 gap-1.5 pl-6">
         <button type="button" className="btn-row" aria-label={`Start ${id}`} disabled={active} onClick={onStart}>Start</button>
         <button type="button" className="btn-row" aria-label={`Stop ${id}`} disabled={!active || stopping} onClick={onStop}>Stop</button>

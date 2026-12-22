@@ -48,7 +48,7 @@ npm run build
 npm start
 ```
 
-Open <http://localhost:4400>. Run `npm run build` again after you change or update the dashboard's page.
+When the terminal says **Dashboard loaded successfully**, open <http://localhost:4400>. Run `npm run build` again after you change or update the dashboard's page.
 
 These variables change the defaults, for example `DASHBOARD_PORT=4500 npm start`:
 
@@ -64,7 +64,7 @@ These variables change the defaults, for example `DASHBOARD_PORT=4500 npm start`
 2. Open **Global settings**. Choose **Shared** or **Local** for Kafka and Redis, fill in the addresses and logins, and choose **Save**.
 3. Look at the **Database**, **Kafka** and **Redis** lines under the services you want. They show where each one will connect.
 4. Tick those services and choose **Start selected**. Their logs open by themselves.
-5. Wait for **Healthy**. The first build of a service takes longest.
+5. Wait for **Healthy**. A moving line on the card shows it is still starting, and its log says **loaded successfully** when it is ready. The first build of a service takes longest.
 6. Call a service at `http://localhost:<port>`, using the port in its row.
 
 `Ctrl+C` in the terminal stops the dashboard, every service it started, and local Kafka and Redis. Press it again after a moment to force.

@@ -106,3 +106,7 @@ test('Kafka and Redis can be switched, started and stopped from the main page', 
   await userEvent.click(screen.getByRole('button', { name: 'Stop local Redis' }));
   expect(api.stopContainer).toHaveBeenCalledWith('redis');
 });
+test('only a service that is starting shows progress', () => {
+  show(state([view('a', { status: 'Starting' }), view('b', { status: 'Healthy' })]));
+  expect(screen.getAllByRole('progressbar').map((p) => p.getAttribute('aria-label'))).toEqual(['a is starting']);
+});

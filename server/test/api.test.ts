@@ -208,11 +208,15 @@ test('a page opened while the dashboard is still starting gets its answer', asyn
   let finish = () => {};
   const held = new Promise<void>((r) => { finish = r; });
   const slow = { ...fakeRunner, detect: async (dir: string) => { scanning(); await held; return fakeRunner.detect(dir); } };
-  const starting = startDashboard({ home, port, runners: [slow] });
+  const said: string[] = [];
+  const starting = startDashboard({ home, port, runners: [slow], clientDir: tree({ 'index.html': 'the page' }), log: (m) => said.push(m) });
   onTestFinished(async () => (await starting).close());
   await started;
+  expect(await (await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(4000) })).text()).toBe('the page');
   const early = fetch(`http://127.0.0.1:${port}/api/state`, { signal: AbortSignal.timeout(4000) });
   await new Promise((r) => setTimeout(r, 200));
   finish();
   expect(((await (await early).json()) as DashboardState).services).toHaveLength(1);
+  await starting;
+  expect(said).toEqual([`Looking for services in ${root}`, expect.stringMatching(/^Found 1 service in [\d.]+s$/)]);
 });

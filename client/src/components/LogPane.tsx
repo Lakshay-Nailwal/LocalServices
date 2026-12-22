@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.ts';
 import type { DashboardClient } from '../dashboardClient.ts';
 import { FILTERS, type LevelFilter } from '../logView.ts';
 import type { ThemeId } from '../themes.ts';
+import { LogSkeleton } from './Skeleton.tsx';
 import { LogTerminal, type TerminalSearch } from './LogTerminal.tsx';
 
 export function LogPane({ id, client, visible, theme }: { id: string; client: DashboardClient; visible: boolean; theme: ThemeId }) {
@@ -10,6 +11,9 @@ export function LogPane({ id, client, visible, theme }: { id: string; client: Da
   const [text, setText] = useState('');
   const [found, setFound] = useState(true);
   const terminal = useRef<TerminalSearch>(null);
+  const [empty, setEmpty] = useState(() => !client.entries(id).length);
+  useEffect(() => { setEmpty(!client.entries(id).length); return client.onLogs(id, () => setEmpty(!client.entries(id).length)); }, [client, id]);
+  const service = client.state?.services.find((s) => s.service.id === id);
   const latest = useRef('');
   const find = async (value: string, direction: 'next' | 'previous', typing = false) => {
     latest.current = value;
@@ -33,7 +37,10 @@ export function LogPane({ id, client, visible, theme }: { id: string; client: Da
           <button type="button" className="btn-small" onClick={() => void api.clearLogs(id).catch(() => {})}>Clear logs</button>
         </span>
       </div>
-      <LogTerminal ref={terminal} id={id} client={client} filter={filter} visible={visible} theme={theme} />
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <LogTerminal ref={terminal} id={id} client={client} filter={filter} visible={visible} theme={theme} />
+        {empty && service?.status === 'Starting' && <LogSkeleton label={service.detail ?? 'Waiting for the first log lines'} />}
+      </div>
     </section>
   );
 }

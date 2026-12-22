@@ -240,9 +240,13 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
       signal.throwIfAborted();
       this.#set(entry, 'Starting', { phase: 'booting' });
       slow = setTimeout(() => { entry.slowStart = true; this.emit('change'); }, this.#timings.slowStartMs);
+      const booting = Date.now();
       const ended = new AbortController();
       const exit = execute(step, env.run);
-      void this.#watchHealth(entry, run, AbortSignal.any([signal, ended.signal]), () => clearTimeout(slow));
+      void this.#watchHealth(entry, run, AbortSignal.any([signal, ended.signal]), () => {
+        clearTimeout(slow);
+        log.system(`${service.id} loaded successfully in ${Math.round((Date.now() - booting) / 1000)}s. Open http://localhost:${run.port}`);
+      });
       const code = await exit.finally(() => ended.abort());
       if (!signal.aborted) throw new RunFailure(code === null ? 'Ended by a signal' : `Exited with code ${code}`, code);
     } catch (error) {

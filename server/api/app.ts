@@ -13,6 +13,8 @@ export interface AppDeps {
   orchestrator: Orchestrator;
   containers: LocalContainers;
   trustedPorts: number[];
+  /** Settles after the first scan. */
+  ready: Promise<void>;
   clientDir: string;
   state(): Promise<DashboardState>;
   changed(): void;
@@ -43,7 +45,7 @@ export function createApp(deps: AppDeps): express.Express {
     if (isTrusted(req, deps.trustedPorts)) next();
     else res.status(403).json({ error: 'Only the dashboard page may use this address.', code: 'FORBIDDEN' });
   });
-  app.use('/api', express.json({ limit: '1mb' }));
+  app.use('/api', express.json({ limit: '1mb' }), async (_req, _res, next) => { await deps.ready; next(); });
 
   const known = (id: string) => { orchestrator.logs(id); return id; };
   const reply = async (res: express.Response) => res.json(await deps.state());

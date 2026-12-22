@@ -1,9 +1,10 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { DashboardState } from '../../server/types.ts';
+import type { DashboardState, LogEntry } from '../../server/types.ts';
 import { ApiError, api } from './api.ts';
 import { App } from './App.tsx';
+import { Skeleton } from './components/Skeleton.tsx';
 import type { DashboardClient } from './dashboardClient.ts';
 import { state, view } from './fixtures.ts';
 
@@ -13,9 +14,10 @@ beforeEach(() => { localStorage.clear(); for (const key of Object.keys(api) as (
 
 function start(initial: DashboardState | null, connected = true) {
   let notify = () => {};
-  const client = { state: initial, connected, subscribe: (f: () => void) => { notify = f; return () => {}; }, follow: vi.fn(), unfollow: vi.fn() };
+  let newLogs = () => {};
+  const client = { state: initial, connected, subscribe: (f: () => void) => { notify = f; return () => {}; }, follow: vi.fn(), unfollow: vi.fn(), entries: vi.fn((): LogEntry[] => []), onLogs: (_: string, f: () => void) => { newLogs = f; return () => {}; } };
   render(<App client={client as unknown as DashboardClient} />);
-  return { client, set: (s: Partial<typeof client>) => act(() => { Object.assign(client, s); notify(); }) };
+  return { client, set: (s: Partial<typeof client>) => act(() => { Object.assign(client, s); notify(); }), log: () => act(() => { client.entries.mockReturnValue([{ seq: 1, stream: 'stdout', level: null, line: 'x' }]); newLogs(); }) };
 }
 test('the first run asks for the folder and shows a refusal', async () => {
   vi.mocked(api.setRoot).mockRejectedValue(new ApiError('Enter the full path of a folder that exists.', 'BAD_CONFIG'));
@@ -67,4 +69,22 @@ test('global settings are a page of their own, and unsaved edits survive leaving
   await userEvent.click(screen.getByRole('button', { name: 'Back to logs' }));
   await userEvent.click(screen.getByRole('button', { name: 'Global settings' }));
   expect((screen.getByLabelText('Redis host') as HTMLInputElement).value).toBe('r');
+});
+test('a skeleton shows until the first state, then the page', () => {
+  const t = start(null, false);
+  expect(screen.getByRole('status').textContent).toBe('Finding your services');
+  t.set({ state: state([view('a')]), connected: true });
+  expect(screen.queryByText('Finding your services')).toBeNull();
+  expect(screen.getByRole('listitem', { name: 'a' })).toBeTruthy();
+});
+test('a skeleton that waits too long says what to check', async () => {
+  render(<Skeleton slowAfterMs={10} />);
+  expect(await screen.findByText(/npm start/)).toBeTruthy();
+});
+test('an empty log shows a skeleton while its service starts, until the first line', async () => {
+  const t = start(state([view('a', { status: 'Starting', detail: 'Waiting for local Kafka' })]));
+  await userEvent.click(screen.getByRole('button', { name: 'Show logs of a' }));
+  expect(screen.getByRole('status').textContent).toBe('Waiting for local Kafka');
+  t.log();
+  expect(screen.queryByRole('status')).toBeNull();
 });

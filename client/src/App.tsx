@@ -4,6 +4,7 @@ import { api, messageOf } from './api.ts';
 import { LogPane } from './components/LogPane.tsx';
 import { GlobalSettings, ServiceSettings } from './components/SettingsPanel.tsx';
 import { Sidebar } from './components/Sidebar.tsx';
+import { Skeleton } from './components/Skeleton.tsx';
 import { ThemePicker } from './components/ThemePicker.tsx';
 import { applyTheme, savedTheme } from './themes.ts';
 import type { DashboardClient } from './dashboardClient.ts';
@@ -68,7 +69,7 @@ export function App({ client }: { client: DashboardClient }) {
   }, [client, layout]);
 
   const { state, connected } = client;
-  if (!state) return <p className="p-8 text-quiet">Connecting to the dashboard server.</p>;
+  if (!state) return <Skeleton />;
   if (!state.config.rootDir) return <main className="mx-auto max-w-lg space-y-4 px-6 pt-24"><h1 className="text-xl font-semibold">Local services</h1><RootFolder current={null} /></main>;
 
   const settings = page !== 'logs';

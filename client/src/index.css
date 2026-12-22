@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
-@theme {
+/* Static, because the log view reads some of these by name and the build drops those no class uses. */
+@theme static {
   --font-sans: "Avenir Next", "Segoe UI", system-ui, sans-serif;
   --font-mono: "SF Mono", ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
   --color-ground: #f1f7f7;
@@ -76,6 +77,11 @@
 @utility field { @apply w-full min-w-0 rounded-lg border border-line bg-panel px-2.5 py-1.5 font-mono text-xs placeholder:text-quiet; }
 @utility choice { @apply px-3 py-1 text-xs text-quiet transition-colors hover:text-text aria-pressed:bg-accent aria-pressed:text-on-accent; }
 
+.skeleton { background: linear-gradient(90deg, var(--color-raised) 30%, var(--color-line) 50%, var(--color-raised) 70%) 0 0 / 300% 100%; animation: shimmer 1.8s linear infinite; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+/* A moving line on a card whose service is on its way up. */
+.progress { height: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--color-raised) 25%, var(--color-wait) 50%, var(--color-raised) 75%) 0 0 / 300% 100%; animation: shimmer 1.8s linear infinite; }
+
 .xterm { height: 100%; padding: 8px 0 0 12px; }
 .xterm, .xterm .xterm-viewport, .xterm .xterm-scrollable-element { background-color: var(--color-panel) !important; }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } .skeleton, .progress { animation: none; } }

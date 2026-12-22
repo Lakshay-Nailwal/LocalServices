@@ -1,10 +1,10 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { automaticRoutes, discover, effectiveRoutes, reconcile } from '../core/discovery.ts';
+import { automaticRoutes, discover, effectiveRoutes, reconcile, resolveRoutes } from '../core/discovery.ts';
 import { runners } from '../runners/registry.ts';
 import type { ServiceRunner } from '../runners/types.ts';
-import type { DashboardConfig, DetectedService } from '../types.ts';
+import type { DashboardConfig, DetectedService, Environment, HostRoute } from '../types.ts';
 import { tree } from './helpers.ts';
 
 const svc = (id: string, hostAliases = [id]): DetectedService => ({ id, hostAliases, runnerType: 't', runnerLabel: 'T', repoDir: '', moduleDir: '', defaultSettings: {}, settingFields: [], propertyHints: [] });
@@ -74,4 +74,23 @@ test.skipIf(!existsSync(workspace))('finds the 27 real backend apps and the UI, 
   expect(services.filter((s) => s.warning).map((s) => s.id)).toEqual(['bookkeeper:migration']);
   const count = (key: string) => services.filter((s) => s.propertyHints.some((h) => h.key === key)).length;
   expect([count('spring.cloud.stream.kafka.binder.brokers'), count('transaction-outbox.kafka-bootstrap-servers')]).toEqual([25, 11]);
+});
+
+test('a host is replaced by its shared copy in the environment chosen for the service, never by Prod', () => {
+  const c = config();
+  const service = (id: string, gatewayPaths: string[]) => ({ id, gatewayPaths }) as DetectedService;
+  const services = [service('store', ['/api/store']), service('inventory:api', ['/api/inventory']), service('live', ['/api/live']), service('nopath', [])];
+  for (const [id, environment] of [['store', undefined], ['inventory:api', 'staging'], ['live', 'prod'], ['nopath', undefined]] as const) c.services[id] = { port: 1, selected: false, settings: {}, env: {}, properties: {}, ...(environment ? { environment } : {}) };
+  const gateway = { prefix: '/api', shared: { qa2: 'https://qa2/api', staging: 'https://st/api' } };
+  const both = { url: 'https://q', stagingUrl: 'https://s' };
+  const at = (route: HostRoute, caller: Environment = 'qa2', g: typeof gateway | null = gateway) => resolveRoutes({ h: route }, c, services, caller, g).h;
+  expect(at({ serviceId: 'store' }, 'staging')).toEqual({ serviceId: 'store', url: 'https://qa2/api/store', shared: true });
+  expect(at({ serviceId: 'inventory:api' })).toEqual({ serviceId: 'inventory:api', url: 'https://st/api/inventory', shared: true });
+  expect(at({ serviceId: 'store', ...both })).toEqual({ serviceId: 'store', url: 'https://q' });
+  expect(at({ serviceId: 'inventory:api', ...both })).toEqual({ serviceId: 'inventory:api', url: 'https://s' });
+  expect(at({ serviceId: 'inventory:api', url: 'https://q' })!.url).toBe('https://st/api/inventory');
+  for (const id of ['live', 'nopath']) expect(at({ serviceId: id })).toEqual({ serviceId: id });
+  expect(at({ serviceId: 'store' }, 'qa2', null)).toEqual({ serviceId: 'store' });
+  // Not in the folder: the caller decides.
+  expect([at(both)!.url, at(both, 'staging')!.url, at({ url: 'https://q' }, 'staging')!.url, at({ stagingUrl: 'https://s' })!.url]).toEqual(['https://q', 'https://s', 'https://q', undefined]);
 });

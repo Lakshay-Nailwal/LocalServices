@@ -76,9 +76,10 @@ export function createApp(deps: AppDeps): express.Express {
       if (body.envMappings !== undefined) c.envMappings = textMap(body.envMappings, 'Mapped variables');
       if (body.hostRoutes !== undefined) {
         const routes = Object.entries(requireObject(body.hostRoutes, 'Hosts')).map(([host, value]): [string, HostRoute] => {
-          const { serviceId, url } = requireObject(value, `The route for "${host}"`) as HostRoute;
+          const { serviceId, url, stagingUrl } = requireObject(value, `The route for "${host}"`) as HostRoute;
           const real = url ? unmaskInto({ url }, { url: c.hostRoutes[host]?.url ?? '' }).url : undefined;
-          return [host, { ...(serviceId ? { serviceId } : {}), ...(real ? { url: real } : {}) }];
+          const staging = stagingUrl ? unmaskInto({ url: stagingUrl }, { url: c.hostRoutes[host]?.stagingUrl ?? '' }).url : undefined;
+          return [host, { ...(serviceId ? { serviceId } : {}), ...(real ? { url: real } : {}), ...(staging ? { stagingUrl: staging } : {}) }];
         });
         c.hostRoutes = Object.fromEntries(routes);
       }

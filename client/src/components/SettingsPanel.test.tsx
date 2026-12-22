@@ -69,7 +69,7 @@ test('hosts: matched automatically, collapsed, and only exceptions are saved', a
   show(state([view('a'), view('b')]));
   const h = section('Hosts');
   expect(h.getByText('Matched automatically').closest('details')!.open).toBe(false);
-  const urls = h.getAllByLabelText('Used when the service is not running');
+  const urls = h.getAllByLabelText('QA2 URL when not running');
   await userEvent.type(urls[1]!, 'https://staging/b');
   await userEvent.click(h.getByRole('button', { name: 'Add host' }));
   await userEvent.type(h.getAllByLabelText('Host').at(-1)!, 'Pricing');
@@ -125,4 +125,28 @@ test('a running local container can be stopped', async () => {
   show(s);
   await userEvent.click(screen.getByRole('button', { name: 'Stop local Redis' }));
   expect(api.stopContainer).toHaveBeenCalledWith('redis');
+});
+test('adding a host that is matched already sets its URL', async () => {
+  render(<GlobalSettings state={state([view('a'), view('b')])} />);
+  const h = section('Hosts');
+  const add = async (host: string, url: string) => {
+    await userEvent.click(h.getByRole('button', { name: 'Add host' }));
+    await userEvent.type(h.getAllByLabelText('Host').at(-1)!, host);
+    if (url) await userEvent.type(h.getAllByLabelText('QA2 URL when not running').at(-1)!, url);
+  };
+  await add('B', 'https://qa2/b');
+  await userEvent.type(h.getAllByLabelText('Staging URL when not running').at(-1)!, 'https://st/b');
+  await save('Hosts');
+  expect(api.patchConfig).toHaveBeenLastCalledWith({ hostRoutes: { b: { url: 'https://qa2/b', stagingUrl: 'https://st/b' } } });
+});
+test('a host added twice by hand is refused', async () => {
+  render(<GlobalSettings state={state([view('a')])} />);
+  const h = section('Hosts');
+  for (const url of ['https://x', 'https://y']) {
+    await userEvent.click(h.getByRole('button', { name: 'Add host' }));
+    await userEvent.type(h.getAllByLabelText('Host').at(-1)!, 'pricing');
+    await userEvent.type(h.getAllByLabelText('QA2 URL when not running').at(-1)!, url);
+  }
+  await save('Hosts');
+  expect(h.getByText('pricing is listed twice.')).toBeTruthy();
 });

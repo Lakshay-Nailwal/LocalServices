@@ -51,7 +51,8 @@ export interface ServiceConfig {
   commandOverride?: string;
 }
 
-export interface HostRoute { serviceId?: string; url?: string }
+/** Where a host leads when no service here answers for it. The second URL is for Staging; without it, the first is used. */
+export interface HostRoute { serviceId?: string; url?: string; stagingUrl?: string }
 
 export interface DashboardConfig {
   version: 1;

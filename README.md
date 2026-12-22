@@ -55,7 +55,7 @@ Values for one service win over global ones. Restart a running service to apply 
 | Kafka, Redis: **Local** | Uses Docker on `localhost:9092` and `localhost:6379`, started when needed. Kafka starts with no messages |
 | Database URL | Replaces host and port only, such as `jdbc:mysql://localhost:3306`. Each service keeps its database name |
 | Database username, password | Need access to every database you use there |
-| Hosts | Where calls to a service go when it is not running here, such as a staging URL |
+| Hosts | Addresses of services that are not in your folder, or that should not use the shared copy |
 | Variables | Points a variable such as `APP_USER_URL` at a local service |
 
 ### UI projects
@@ -81,7 +81,7 @@ Use a read-only login as well if you can get one. Services still consume Staging
 
 Local Kafka and Redis keep their data. To remove them: `docker compose -f docker/compose.yml down`.
 
-**Calls between services:** `http://core-service` goes to your local copy through a proxy. If it is not running and has no URL under **Hosts**, the call fails with a 502. HTTPS and full addresses go out as usual. A custom start command must use the proxy itself, on port `LOCAL_PROXY_PORT`.
+**Calls between services:** `http://core-service` goes to your local copy through a proxy. If it is not running, the call goes to its URL under **Hosts** (one for QA2, one for Staging), or else to the shared copy in the environment chosen for that service. The shared address comes from the UI project in your folder. A service set to Prod is never replaced, and one running on Prod never calls a shared copy by itself: those calls fail with a 502. HTTPS and full addresses go out as usual. A custom start command must use the proxy itself, on port `LOCAL_PROXY_PORT`.
 
 ## Passwords
 

@@ -1,10 +1,11 @@
 import http from 'node:http';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
-import type { Environment, HostRoute } from '../types.ts';
+import type { Environment } from '../types.ts';
+import type { ResolvedRoute } from './discovery.ts';
 
 export type RouteDecision =
-  | { kind: 'forward'; target: URL }
+  | { kind: 'forward'; target: URL; shared?: boolean }
   | { kind: 'passthrough' }
   | { kind: 'reject'; reason: string };
 
@@ -41,7 +42,7 @@ const HOP_BY_HOP = new Set([
 
 export function decideRoute(
   host: string,
-  routes: Record<string, HostRoute>,
+  routes: Record<string, ResolvedRoute>,
   portOfRunning: (serviceId: string) => number | null,
 ): RouteDecision {
   const name = host.toLowerCase();
@@ -50,7 +51,7 @@ export function decideRoute(
     const port = portOfRunning(route.serviceId);
     if (port !== null) return { kind: 'forward', target: new URL(`http://127.0.0.1:${port}/`) };
   }
-  if (route?.url) return { kind: 'forward', target: new URL(route.url) };
+  if (route?.url) return { kind: 'forward', target: new URL(route.url), ...(route.shared ? { shared: true } : {}) };
   if (route?.serviceId) return { kind: 'reject', reason: `${name} is not running (${route.serviceId}). Start it, or set a URL for it under Hosts.` };
   if (LOOPBACK.has(name) || name.includes('.') || name.startsWith('[')) return { kind: 'passthrough' };
   return { kind: 'reject', reason: `${name} is not a service on this machine. Set a URL for it under Hosts if you need it.` };
@@ -73,10 +74,12 @@ function parseAbsolute(url: string | undefined): URL | null {
 }
 
 export async function startProxy(opts: {
-  getRoutes(): Record<string, HostRoute>;
+  getRoutes(): Record<string, ResolvedRoute>;
   portOfRunning(serviceId: string): number | null;
   onReject(message: string): void;
   gateway?: Gateway;
+  /** A call left for an address in place of a service here. */
+  onAway?(host: string, target: URL): void;
 }): Promise<{ port: number; close(): Promise<void> }> {
   const server = http.createServer((req, res) => {
     const fail = (status: number, message: string) => {
@@ -107,6 +110,8 @@ export async function startProxy(opts: {
     const target = decision.kind === 'forward' ? decision.target : new URL(asked.origin);
     if (LOOPBACK.has(target.hostname) && Number(target.port) === port) return fail(400, 'request loops back to the router.');
 
+    if (decision.kind === 'forward' && !LOOPBACK.has(target.hostname)) opts.onAway?.(asked.hostname.toLowerCase(), target);
+
     const headers = endToEndHeaders(req.rawHeaders);
     // Node does not frame the body of every method by itself.
     if (req.headers['transfer-encoding']) headers.push('Transfer-Encoding', 'chunked');
@@ -114,9 +119,9 @@ export async function startProxy(opts: {
     if (viaUrl) {
       for (let i = 0; i < headers.length; i += 2) if (headers[i]!.toLowerCase() === 'host') headers[i + 1] = target.host;
     }
-    send(target, target.pathname.replace(/\/$/, '') + asked.pathname + asked.search, headers, `${req.method} ${asked.origin}${asked.pathname}`, asked.hostname);
+    send(target, target.pathname.replace(/\/$/, '') + asked.pathname + asked.search, headers, `${req.method} ${asked.origin}${asked.pathname}`, asked.hostname, decision.kind === 'forward' && decision.shared);
 
-    function send(to: URL, path: string, headers: string[], call: string, name: string): void {
+    function send(to: URL, path: string, headers: string[], call: string, name: string, shared = false): void {
       const secure = to.protocol === 'https:';
       const upstream = (secure ? https : http).request({
         host: to.hostname.replace(/^\[|\]$/g, ''),
@@ -127,6 +132,13 @@ export async function startProxy(opts: {
         agent: false,
       });
       upstream.on('response', (reply) => {
+        // The shared gateway answers paths it does not know with its web page.
+        if (shared && /^text\/html/i.test(reply.headers['content-type'] ?? '')) {
+          reply.resume();
+          const why = `is not running here, and ${to.hostname} has no copy of it. Start it, or set a URL for it under Hosts.`;
+          opts.onReject(`Call failed: ${call} - ${name} ${why}`);
+          return fail(502, `${name} ${why}`);
+        }
         res.writeHead(reply.statusCode!, reply.statusMessage, endToEndHeaders(reply.rawHeaders));
         reply.pipe(res);
         reply.on('error', () => res.destroy());

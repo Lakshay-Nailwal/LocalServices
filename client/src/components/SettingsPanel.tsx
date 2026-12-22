@@ -74,12 +74,12 @@ function SharedVariablesSection({ state }: { state: DashboardState }) {
   );
 }
 
-interface HostRow { host: string; serviceId: string; url: string; auto: string | null }
+interface HostRow { host: string; serviceId: string; url: string; stagingUrl: string; auto: string | null }
 function hostRows(state: DashboardState): HostRow[] {
   const auto = new Map(state.services.flatMap((s) => s.service.hostAliases.map((h) => [h.toLowerCase(), s.service.id] as const)));
   const saved = state.config.hostRoutes;
-  const matched = [...auto].map(([host, id]) => ({ host, serviceId: saved[host]?.serviceId ?? id, url: saved[host]?.url ?? '', auto: id }));
-  const added = Object.entries(saved).filter(([h]) => !auto.has(h)).map(([host, r]) => ({ host, serviceId: r.serviceId ?? '', url: r.url ?? '', auto: null }));
+  const matched = [...auto].map(([host, id]) => ({ host, serviceId: saved[host]?.serviceId ?? id, url: saved[host]?.url ?? '', stagingUrl: saved[host]?.stagingUrl ?? '', auto: id }));
+  const added = Object.entries(saved).filter(([h]) => !auto.has(h)).map(([host, r]) => ({ host, serviceId: r.serviceId ?? '', url: r.url ?? '', stagingUrl: r.stagingUrl ?? '', auto: null }));
   return [...matched, ...added];
 }
 function HostsSection({ state }: { state: DashboardState }) {
@@ -88,16 +88,24 @@ function HostsSection({ state }: { state: DashboardState }) {
   const save = async () => {
     const routes: Record<string, HostRoute> = {};
     const seen = new Set<string>();
-    for (const row of draft) {
+    // A host added by hand may be one that is matched already. What was typed then belongs to that row.
+    const matched = new Map(draft.flatMap((r) => (r.auto ? [[r.host, r] as const] : [])));
+    for (const row of [...draft].sort((a, b) => Number(!!a.auto) - Number(!!b.auto))) {
       const host = row.host.trim().toLowerCase();
       const url = row.url.trim();
-      if (!host && !row.serviceId && !url) continue;
+      const staging = row.stagingUrl.trim();
+      if (!host && !row.serviceId && !url && !staging) continue;
       if (!host) throw new Error('Each row needs a host.');
+      if (row.auto && seen.has(host)) continue;
       if (seen.has(host)) throw new Error(`${host} is listed twice.`);
       seen.add(host);
-      const route = { ...(row.serviceId && row.serviceId !== row.auto ? { serviceId: row.serviceId } : {}), ...(url ? { url } : {}) };
+      const twin = row.auto ? undefined : matched.get(host);
+      if (!row.auto && !row.serviceId && !url && !staging) throw new Error(`Choose a service or a URL for ${host}.`);
+      const serviceId = row.serviceId || twin?.serviceId;
+      const address = url || twin?.url.trim();
+      const stagingUrl = staging || twin?.stagingUrl.trim();
+      const route = { ...(serviceId && serviceId !== (row.auto ?? twin?.auto) ? { serviceId } : {}), ...(address ? { url: address } : {}), ...(stagingUrl ? { stagingUrl } : {}) };
       if (Object.keys(route).length) routes[host] = route;
-      else if (!row.auto) throw new Error(`Choose a service or a URL for ${host}.`);
     }
     await api.patchConfig({ hostRoutes: routes });
     settle();
@@ -106,18 +114,19 @@ function HostsSection({ state }: { state: DashboardState }) {
     <div key={i} className="flex items-center gap-2">
       {r.auto ? <span className="w-full min-w-0 truncate font-mono text-xs" title={r.host}>{r.host}</span> : <TextInput label="Host" placeholder="Host" value={r.host} onChange={(host) => set(i, { host })} />}
       <ServicePicker state={state} value={r.serviceId} blank={r.auto ? undefined : 'No local service'} onChange={(serviceId) => set(i, { serviceId })} />
-      <TextInput label="Used when the service is not running" placeholder="URL when not running" value={r.url} onChange={(url) => set(i, { url })} />
+      <TextInput label="QA2 URL when not running" placeholder={r.auto ? 'QA2: automatic' : 'QA2 URL'} value={r.url} onChange={(url) => set(i, { url })} />
+      <TextInput label="Staging URL when not running" placeholder={r.auto ? 'Staging: automatic' : 'Staging URL'} value={r.stagingUrl} onChange={(stagingUrl) => set(i, { stagingUrl })} />
       {r.auto === null && <button type="button" className="btn" aria-label={`Remove ${r.host || 'row'}`} onClick={() => setDraft(draft.filter((_, n) => n !== i))}>Remove</button>}
     </div>
   );
   return (
-    <Section name="Hosts" dirty={dirty} onSave={save} intro="Calls between services go to your local copies. A call to a service that is not running fails with a clear message, unless you give it a URL here.">
+    <Section name="Hosts" dirty={dirty} onSave={save} intro="Calls between services go to your local copies. When one is not running, calls go to the shared copy in the environment chosen for it. Add URLs only for a host that is not in your folder, or to use another address. For a host that is not in your folder, the environment of the service that calls it decides which one is used.">
       <details>
         <summary className="cursor-pointer text-quiet">Matched automatically</summary>
         <div className="mt-2 space-y-1.5">{draft.map((r, i) => (r.auto === null ? null : row(r, i)))}</div>
       </details>
       <div className="space-y-1.5">{draft.map((r, i) => (r.auto === null ? row(r, i) : null))}</div>
-      <button type="button" className="btn text-xs" onClick={() => setDraft([...draft, { host: '', serviceId: '', url: '', auto: null }])}>Add host</button>
+      <button type="button" className="btn text-xs" onClick={() => setDraft([...draft, { host: '', serviceId: '', url: '', stagingUrl: '', auto: null }])}>Add host</button>
     </Section>
   );
 }

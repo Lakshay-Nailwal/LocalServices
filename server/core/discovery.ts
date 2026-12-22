@@ -1,7 +1,8 @@
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { ServiceRunner } from '../runners/types.ts';
-import type { DashboardConfig, DetectedService, HostRoute } from '../types.ts';
+import type { DashboardConfig, DetectedService, Environment, HostRoute } from '../types.ts';
+import { environmentOf } from './environments.ts';
 
 const FIRST_PORT = 8081;
 
@@ -45,4 +46,26 @@ export function effectiveRoutes(config: DashboardConfig, services: DetectedServi
   const routes = automaticRoutes(services);
   for (const [host, saved] of Object.entries(config.hostRoutes)) routes[host] = { ...routes[host], ...saved };
   return routes;
+}
+
+/** The shared gateway of each environment that a stopped service may be replaced with. Never Prod. */
+export interface SharedGateway { prefix: string; shared: Record<Exclude<Environment, 'prod'>, string> }
+
+/** A route as the proxy uses it: one address, and whether the dashboard worked it out by itself. */
+export interface ResolvedRoute { serviceId?: string; url?: string; shared?: boolean }
+
+/**
+ * Picks the address for one environment: the one chosen for the service behind the host, or for a host that is not
+ * in the folder, that of the caller. A URL from the settings comes first, then the shared copy.
+ */
+export function resolveRoutes(routes: Record<string, HostRoute>, config: DashboardConfig, services: DetectedService[], caller: Environment, gateway: SharedGateway | null): Record<string, ResolvedRoute> {
+  return Object.fromEntries(Object.entries(routes).map(([host, { serviceId, url, stagingUrl }]): [string, ResolvedRoute] => {
+    const environment = serviceId ? environmentOf(config, serviceId) : caller;
+    const path = services.find((s) => s.id === serviceId)?.gatewayPaths?.find((p) => gateway && p.startsWith(`${gateway.prefix}/`));
+    const base = { ...(serviceId ? { serviceId } : {}) };
+    const own = environment === 'qa2' ? url : stagingUrl;
+    if (own) return [host, { ...base, url: own }];
+    if (gateway && path && environment !== 'prod') return [host, { ...base, url: gateway.shared[environment] + path.slice(gateway.prefix.length), shared: true }];
+    return [host, { ...base, ...(url ? { url } : {}) }];
+  }));
 }

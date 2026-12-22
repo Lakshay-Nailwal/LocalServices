@@ -55,8 +55,9 @@ function validate(c: DashboardConfig): void {
     check(/^[a-z0-9._-]+$/.test(host), `"${host}" is not a valid host name.`);
     check(isObject(route), `The route for "${host}" is not valid.`);
     check(route.serviceId === undefined || typeof route.serviceId === 'string', `The service for "${host}" is not valid.`);
-    if (route.url !== undefined) {
-      check(typeof route.url === 'string' && /^https?:\/\//i.test(route.url) && URL.canParse(route.url), `The URL for "${host}" must start with http:// or https://.`);
+    for (const url of [route.url, route.stagingUrl]) {
+      if (url === undefined) continue;
+      check(typeof url === 'string' && /^https?:\/\//i.test(url) && URL.canParse(url), `The URL for "${host}" must start with http:// or https://.`);
     }
   }
   check(isObject(c.services), 'Services must be a list.');
@@ -148,7 +149,7 @@ export function maskConfig(c: DashboardConfig): DashboardConfig {
   const out = structuredClone(c);
   out.globalEnv = maskMap(out.globalEnv);
   for (const name of ENVIRONMENTS) out.environments[name] = maskMap(out.environments[name]);
-  for (const route of Object.values(out.hostRoutes)) if (route.url) route.url = maskValue('url', route.url);
+  for (const route of Object.values(out.hostRoutes)) for (const key of ['url', 'stagingUrl'] as const) if (route[key]) route[key] = maskValue('url', route[key]);
   for (const s of Object.values(out.services)) {
     s.env = maskMap(s.env);
     s.properties = maskMap(s.properties);

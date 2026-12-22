@@ -6,7 +6,7 @@ import type { DashboardConfig, DetectedService, Environment, LocalName, Phase, S
 import { BuildQueue } from './buildQueue.ts';
 import { maskValue, type ConfigStore } from './config.ts';
 import { LOCAL_ADDRESS, LOCAL_LABEL, LOCAL_NAMES } from './containers.ts';
-import { discover, effectiveRoutes, reconcile } from './discovery.ts';
+import { discover, effectiveRoutes, reconcile, resolveRoutes, type SharedGateway } from './discovery.ts';
 import { GitError, pull, switchBranch, type GitResult } from './git.ts';
 import { DB_KEYS, environmentOf, environmentValues, KAFKA_KEY, PROD_CONFIRMATION, REDIS_KEY } from './environments.ts';
 import { probe } from './health.ts';
@@ -248,9 +248,20 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
         run.fingerprint = this.#fingerprint(service, config);
       }
       const gateway = await this.#runnerOf(service).gateway?.(service, this.#runtime(service, config, 0));
+      // Prod data must not flow into the shared services of another environment.
+      const shared = run.environment === 'prod' ? null : await this.#sharedGateway(config);
+      const away = new Map<string, string>();
       proxy = await startProxy({
         gateway: gateway && { ...gateway, paths: () => [...this.#entries.values()].flatMap((e) => (e.service.gatewayPaths ?? []).map((path) => ({ path, serviceId: e.service.id, environment: environmentOf(this.#config.get(), e.service.id) }))) },
-        getRoutes: () => effectiveRoutes(this.#config.get(), [...this.#entries.values()].map((e) => e.service)),
+        getRoutes: () => {
+          const services = [...this.#entries.values()].map((e) => e.service);
+          return resolveRoutes(effectiveRoutes(this.#config.get(), services), this.#config.get(), services, run.environment, shared);
+        },
+        onAway: (host, target) => {
+          if (away.get(host) === target.href) return;
+          away.set(host, target.href);
+          log.system(`${host} is not running here, so calls to it go to ${target.host}${target.pathname}`);
+        },
         portOfRunning: (id) => this.#entries.get(id)?.run?.port ?? null,
         onReject: (message) => log.system(message),
       });
@@ -309,6 +320,15 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
       if (failure) log.system(failure.message);
       this.#set(entry, failure ? 'Crashed' : 'Stopped', { detail: failure?.message });
     }
+  }
+
+  /** Known from a UI project, whose settings hold the address. Without one, nothing is replaced. */
+  async #sharedGateway(config: DashboardConfig): Promise<SharedGateway | null> {
+    for (const { service } of this.#entries.values()) {
+      const gateway = await this.#runnerOf(service).gateway?.(service, this.#runtime(service, config, 0)).catch(() => null);
+      if (gateway) return gateway;
+    }
+    return null;
   }
 
   async #watchHealth(entry: Entry, run: Run, signal: AbortSignal, onHealthy: () => void): Promise<void> {

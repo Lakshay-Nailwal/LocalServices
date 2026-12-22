@@ -1,0 +1,56 @@
+import { act, cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import type { DashboardState } from '../../server/types.ts';
+import { ApiError, api } from './api.ts';
+import { App } from './App.tsx';
+import type { DashboardClient } from './dashboardClient.ts';
+import { state, view } from './fixtures.ts';
+
+vi.mock('./components/LogTerminal.tsx', () => ({ LogTerminal: ({ id, visible }: { id: string; visible: boolean }) => <div data-testid={`term-${id}`} hidden={!visible} /> }));
+afterEach(cleanup);
+beforeEach(() => { localStorage.clear(); for (const key of Object.keys(api) as (keyof typeof api)[]) vi.spyOn(api, key).mockResolvedValue(undefined as never); });
+
+function start(initial: DashboardState | null, connected = true) {
+  let notify = () => {};
+  const client = { state: initial, connected, subscribe: (f: () => void) => { notify = f; return () => {}; }, follow: vi.fn(), unfollow: vi.fn() };
+  render(<App client={client as unknown as DashboardClient} />);
+  return { client, set: (s: Partial<typeof client>) => act(() => { Object.assign(client, s); notify(); }) };
+}
+test('the first run asks for the folder and shows a refusal', async () => {
+  vi.mocked(api.setRoot).mockRejectedValue(new ApiError('Enter the full path of a folder that exists.', 'BAD_CONFIG'));
+  const s = state([]); s.config.rootDir = null;
+  start(s);
+  await userEvent.type(screen.getByLabelText('Folder that holds your repos'), '/nope');
+  await userEvent.click(screen.getByRole('button', { name: 'Scan folder' }));
+  expect(api.setRoot).toHaveBeenCalledWith('/nope');
+  expect((await screen.findByRole('alert')).textContent).toMatch(/full path/);
+});
+test('a lost connection is announced and goes away', () => {
+  const t = start(state([view('a')]), false);
+  expect(screen.getByText(/Connection lost/)).toBeTruthy();
+  t.set({ connected: true });
+  expect(screen.queryByText(/Connection lost/)).toBeNull();
+});
+test('notices, scan errors and processes left behind', async () => {
+  start(state([view('a')], { notices: ['Old file kept.'], scanErrors: [{ dir: 'bad', message: 'boom' }], survivors: [{ serviceId: 'a', pid: 77 }] }));
+  expect(screen.getByText('Old file kept.')).toBeTruthy();
+  expect(screen.getByText(/bad.*boom/)).toBeTruthy();
+  await userEvent.click(screen.getByRole('button', { name: 'Stop a (pid 77)' }));
+  expect(api.stopSurvivor).toHaveBeenCalledWith(77);
+});
+test('tabs show one log, split shows all open ones, and closing stops following', async () => {
+  const { client } = start(state([view('a'), view('b')]));
+  await userEvent.click(screen.getByRole('button', { name: 'Show logs of a' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Show logs of b' }));
+  const shown = () => ['a', 'b'].filter((id) => screen.queryByTestId(`term-${id}`) && !screen.getByTestId(`term-${id}`).hidden);
+  expect(shown()).toEqual(['b']);
+  expect(client.follow.mock.calls.map((c) => c[0])).toEqual(['a', 'b']);
+  await userEvent.click(screen.getByRole('tab', { name: 'a' }));
+  expect(shown()).toEqual(['a']);
+  await userEvent.click(screen.getByRole('button', { name: 'Split' }));
+  expect(shown()).toEqual(['a', 'b']);
+  await userEvent.click(screen.getByRole('button', { name: 'Close a' }));
+  expect(client.unfollow).toHaveBeenCalledWith('a');
+  expect(shown()).toEqual(['b']);
+});

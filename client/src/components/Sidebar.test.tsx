@@ -1,0 +1,74 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import type { DashboardState } from '../../../server/types.ts';
+import { ApiError, api } from '../api.ts';
+import { state, view } from '../fixtures.ts';
+import { Sidebar } from './Sidebar.tsx';
+
+afterEach(cleanup);
+beforeEach(() => { for (const key of Object.keys(api) as (keyof typeof api)[]) vi.spyOn(api, key).mockResolvedValue(undefined as never); });
+const show = (s: DashboardState) => { const props = { onOpen: vi.fn(), onSettings: vi.fn() }; const r = render(<Sidebar state={s} {...props} />); return { ...props, update: (n: DashboardState) => r.rerender(<Sidebar state={n} {...props} />) }; };
+const row = (id: string) => within(screen.getByRole('listitem', { name: id }));
+
+test('a row shows runner, branch, port, state and memory', () => {
+  show(state([view('a', { status: 'Starting', phase: 'building', branch: 'SCS-1' }), view('b', { status: 'Healthy', memoryMb: 612, targets: [{ label: 'Database', value: 'h/db', source: 'global' }] }, { port: 8082 })]));
+  expect(row('a').getByText('Gradle')).toBeTruthy();
+  expect(row('a').getByText('SCS-1')).toBeTruthy();
+  expect(row('a').getByText('Starting')).toBeTruthy();
+  expect(row('a').getByText('building')).toBeTruthy();
+  expect(row('b').getByText('612 MB')).toBeTruthy();
+  expect(row('b').getByText('h/db')).toBeTruthy();
+  expect((row('b').getByLabelText('Port') as HTMLInputElement).value).toBe('8082');
+});
+test('buttons follow the state', () => {
+  show(state([view('a'), view('b', { status: 'Healthy' }), view('c', { status: 'Crashed', detail: 'Exited with code 1' }), view('d', { status: 'Healthy', detail: 'Stopping' })]));
+  const disabled = (id: string) => ['Start', 'Stop', 'Restart'].map((n) => (row(id).getByRole('button', { name: `${n} ${id}` }) as HTMLButtonElement).disabled);
+  expect(disabled('a')).toEqual([false, true, true]);
+  expect(disabled('b')).toEqual([true, false, false]);
+  expect(disabled('c')).toEqual([false, true, true]);
+  expect(disabled('d')).toEqual([true, true, true]);
+  expect(row('c').getByText('Exited with code 1')).toBeTruthy();
+});
+test('a refused port shows why and keeps what was typed', async () => {
+  vi.mocked(api.patchService).mockRejectedValue(new ApiError('Port 8082 is assigned to both a and b.', 'BAD_CONFIG'));
+  const s = state([view('a')]); const { update } = show(s);
+  const port = row('a').getByLabelText('Port') as HTMLInputElement;
+  await userEvent.clear(port); await userEvent.type(port, '8082{Enter}');
+  await waitFor(() => expect(row('a').getByText(/assigned to both/)).toBeTruthy());
+  update({ ...s });
+  expect(port.value).toBe('8082');
+  expect(api.patchService).toHaveBeenCalledTimes(1);
+  expect(api.patchService).toHaveBeenCalledWith('a', { port: 8082 });
+});
+test('start selected sends the checked ones, and puts each error on its row', async () => {
+  vi.mocked(api.start).mockResolvedValue({ results: [{ id: 'a', ok: false, error: 'Port 8081 is already in use by java (pid 5).' }, { id: 'c', ok: true }] });
+  const { onOpen } = show(state([view('a', {}, { selected: true }), view('b'), view('c', {}, { selected: true })]));
+  await userEvent.click(screen.getByLabelText('Skip build'));
+  await userEvent.click(screen.getByRole('button', { name: 'Start selected' }));
+  expect(api.start).toHaveBeenCalledWith(['a', 'c'], true);
+  await waitFor(() => expect(row('a').getByText(/already in use by java/)).toBeTruthy());
+  expect(row('b').queryByText(/already in use/)).toBeNull();
+  expect(onOpen).toHaveBeenCalledWith(['a', 'c']);
+});
+test('stop selected, stop all, and nothing selected', async () => {
+  const { update } = show(state([view('a')]));
+  expect((screen.getByRole('button', { name: 'Start selected' }) as HTMLButtonElement).disabled).toBe(true);
+  update(state([view('a', { status: 'Healthy' }, { selected: true })]));
+  await userEvent.click(screen.getByRole('button', { name: 'Stop selected' }));
+  expect(api.stop).toHaveBeenCalledWith(['a']);
+  await userEvent.click(screen.getByRole('button', { name: 'Stop all' }));
+  expect(api.stopAll).toHaveBeenCalled();
+});
+test('checking a box saves it', async () => {
+  show(state([view('a')]));
+  fireEvent.click(row('a').getByRole('checkbox'));
+  expect(api.patchService).toHaveBeenCalledWith('a', { selected: true });
+});
+test('notes: restart needed, slow start, warning, low memory', () => {
+  show(state([view('a', { status: 'Healthy', restartNeeded: true }), view('b', { status: 'Starting', slowStart: true }), { ...view('m'), service: { ...view('m').service, warning: 'Runs database migrations' } }], { lowMemory: true, freeMemoryMb: 900 }));
+  expect(row('a').getByText('Restart to apply changes')).toBeTruthy();
+  expect(row('b').getByText('Slow start')).toBeTruthy();
+  expect(row('m').getByText('Runs database migrations')).toBeTruthy();
+  expect(screen.getByText(/0\.9 GB free/).textContent).toMatch(/low/i);
+});

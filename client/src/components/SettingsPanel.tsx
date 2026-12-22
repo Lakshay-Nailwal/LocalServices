@@ -1,0 +1,184 @@
+import type { DashboardState, HostRoute, ServiceView } from '../../../server/types.ts';
+import { api } from '../api.ts';
+import { Field, fromRows, isSecret, KeyValueRows, Section, TextInput, toRows, useDraft, type Row } from './form.tsx';
+
+const omit = (map: Record<string, string>, keys: string[]) => Object.fromEntries(Object.entries(map).filter(([k]) => !keys.includes(k)));
+const filled = (map: Record<string, string>) => Object.fromEntries(Object.entries(map).filter(([, v]) => v !== ''));
+const pick = (map: Record<string, string>, keys: string[]) => Object.fromEntries(keys.map((k) => [k, map[k] ?? '']));
+
+function ServicePicker({ state, value, onChange, blank }: { state: DashboardState; value: string; onChange(id: string): void; blank?: string }) {
+  const known = state.services.some((s) => s.service.id === value);
+  return (
+    <select aria-label="Service" className="field" value={value} onChange={(e) => onChange(e.target.value)}>
+      {blank !== undefined && <option value="">{blank}</option>}
+      {value && !known && <option value={value}>{value} (not found)</option>}
+      {state.services.map((s) => <option key={s.service.id}>{s.service.id}</option>)}
+    </select>
+  );
+}
+
+const GLOBAL_FIELDS = [
+  { key: 'SPRING_KAFKA_BOOTSTRAP_SERVERS', label: 'Kafka brokers', placeholder: 'localhost:9092' },
+  { key: 'SPRING_DATASOURCE_URL', label: 'Database URL', placeholder: 'jdbc:mysql://localhost:3306', note: 'Only the host and port are used. Each service keeps its own database name.' },
+  { key: 'SPRING_DATASOURCE_USERNAME', label: 'Database username' },
+  { key: 'SPRING_DATASOURCE_PASSWORD', label: 'Database password' },
+];
+const GLOBAL_KEYS = GLOBAL_FIELDS.map((f) => f.key);
+
+function GlobalSection({ state }: { state: DashboardState }) {
+  const saved = state.config.globalEnv;
+  const { draft, setDraft, dirty, settle } = useDraft({ fixed: pick(saved, GLOBAL_KEYS), rows: toRows(omit(saved, GLOBAL_KEYS)) });
+  const save = async () => {
+    const fixed = filled(Object.fromEntries(Object.entries(draft.fixed).map(([k, v]) => [k, v.trim()])));
+    await api.patchConfig({ globalEnv: { ...fixed, ...fromRows(draft.rows) } });
+    settle();
+  };
+  return (
+    <Section name="Global" dirty={dirty} onSave={save} intro="Services use the database and Kafka from their own config unless you override them here. Workers will consume real messages.">
+      {GLOBAL_FIELDS.map((f) => (
+        <Field key={f.key} label={f.label} note={f.note}>
+          <TextInput secret={isSecret(f.key)} placeholder={f.placeholder} value={draft.fixed[f.key] ?? ''} onChange={(v) => setDraft({ ...draft, fixed: { ...draft.fixed, [f.key]: v } })} />
+        </Field>
+      ))}
+      <h3 className="pt-1 text-xs text-quiet">Variables for every service</h3>
+      <KeyValueRows rows={draft.rows} onChange={(rows) => setDraft({ ...draft, rows })} add="Add variable" />
+    </Section>
+  );
+}
+
+interface HostRow { host: string; serviceId: string; url: string; auto: string | null }
+function hostRows(state: DashboardState): HostRow[] {
+  const auto = new Map(state.services.flatMap((s) => s.service.hostAliases.map((h) => [h.toLowerCase(), s.service.id] as const)));
+  const saved = state.config.hostRoutes;
+  const matched = [...auto].map(([host, id]) => ({ host, serviceId: saved[host]?.serviceId ?? id, url: saved[host]?.url ?? '', auto: id }));
+  const added = Object.entries(saved).filter(([h]) => !auto.has(h)).map(([host, r]) => ({ host, serviceId: r.serviceId ?? '', url: r.url ?? '', auto: null }));
+  return [...matched, ...added];
+}
+function HostsSection({ state }: { state: DashboardState }) {
+  const { draft, setDraft, dirty, settle } = useDraft(hostRows(state));
+  const set = (i: number, change: Partial<HostRow>) => setDraft(draft.map((r, n) => (n === i ? { ...r, ...change } : r)));
+  const save = async () => {
+    const routes: Record<string, HostRoute> = {};
+    const seen = new Set<string>();
+    for (const row of draft) {
+      const host = row.host.trim().toLowerCase();
+      const url = row.url.trim();
+      if (!host && !row.serviceId && !url) continue;
+      if (!host) throw new Error('Each row needs a host.');
+      if (seen.has(host)) throw new Error(`${host} is listed twice.`);
+      seen.add(host);
+      const route = { ...(row.serviceId && row.serviceId !== row.auto ? { serviceId: row.serviceId } : {}), ...(url ? { url } : {}) };
+      if (Object.keys(route).length) routes[host] = route;
+      else if (!row.auto) throw new Error(`Choose a service or a URL for ${host}.`);
+    }
+    await api.patchConfig({ hostRoutes: routes });
+    settle();
+  };
+  const row = (r: HostRow, i: number) => (
+    <div key={i} className="flex items-center gap-2">
+      {r.auto ? <span className="w-full min-w-0 truncate font-mono text-xs" title={r.host}>{r.host}</span> : <TextInput label="Host" placeholder="Host" value={r.host} onChange={(host) => set(i, { host })} />}
+      <ServicePicker state={state} value={r.serviceId} blank={r.auto ? undefined : 'No local service'} onChange={(serviceId) => set(i, { serviceId })} />
+      <TextInput label="Used when the service is not running" placeholder="URL when not running" value={r.url} onChange={(url) => set(i, { url })} />
+      {r.auto === null && <button type="button" className="btn" aria-label={`Remove ${r.host || 'row'}`} onClick={() => setDraft(draft.filter((_, n) => n !== i))}>Remove</button>}
+    </div>
+  );
+  return (
+    <Section name="Hosts" dirty={dirty} onSave={save} intro="Calls between services go to your local copies. A call to a service that is not running fails with a clear message, unless you give it a URL here.">
+      <details>
+        <summary className="cursor-pointer text-quiet">Matched automatically</summary>
+        <div className="mt-2 space-y-1.5">{draft.map((r, i) => (r.auto === null ? null : row(r, i)))}</div>
+      </details>
+      <div className="space-y-1.5">{draft.map((r, i) => (r.auto === null ? row(r, i) : null))}</div>
+      <button type="button" className="btn text-xs" onClick={() => setDraft([...draft, { host: '', serviceId: '', url: '', auto: null }])}>Add host</button>
+    </Section>
+  );
+}
+
+function VariablesSection({ state }: { state: DashboardState }) {
+  const { draft, setDraft, dirty, settle } = useDraft(toRows(state.config.envMappings));
+  const set = (i: number, change: Partial<Row>) => setDraft(draft.map((r, n) => (n === i ? { ...r, ...change } : r)));
+  const save = async () => {
+    const map = fromRows(draft);
+    const open = Object.keys(map).find((k) => !map[k]);
+    if (open) throw new Error(`Choose a service for ${open}.`);
+    await api.patchConfig({ envMappings: map });
+    settle();
+  };
+  return (
+    <Section name="Variables" dirty={dirty} onSave={save} intro="For clients whose address is a setting. Every service receives the variable, set to the local address of the service you choose.">
+      <div className="space-y-1.5">
+        {draft.map((r, i) => (
+          <div key={i} className="flex items-center gap-2">
+            <TextInput label="Name" placeholder="APP_USER_URL" value={r.name} onChange={(name) => set(i, { name })} />
+            <ServicePicker state={state} value={r.value} blank="Choose a service" onChange={(value) => set(i, { value })} />
+            <span className="w-full min-w-0 truncate font-mono text-xs text-quiet">{state.config.services[r.value] ? `http://localhost:${state.config.services[r.value]!.port}` : ''}</span>
+            <button type="button" className="btn" aria-label={`Remove ${r.name || 'row'}`} onClick={() => setDraft(draft.filter((_, n) => n !== i))}>Remove</button>
+          </div>
+        ))}
+      </div>
+      <button type="button" className="btn text-xs" onClick={() => setDraft([...draft, { name: '', value: '' }])}>Add variable</button>
+    </Section>
+  );
+}
+
+function ServiceSection({ view }: { view: ServiceView }) {
+  const { service, config } = view;
+  const hints = service.propertyHints.map((h) => h.key);
+  const { draft, setDraft, dirty, settle } = useDraft({
+    settings: { ...service.defaultSettings, ...config.settings }, known: pick(config.properties, hints),
+    properties: toRows(omit(config.properties, hints)), env: toRows(config.env), command: config.commandOverride ?? '',
+  });
+  const save = async () => {
+    await api.patchService(service.id, {
+      settings: Object.fromEntries(Object.entries(draft.settings).filter(([k, v]) => v !== service.defaultSettings[k])),
+      env: fromRows(draft.env), properties: { ...fromRows(draft.properties), ...filled(draft.known) }, commandOverride: draft.command,
+    });
+    settle();
+  };
+  return (
+    <Section name="Service" dirty={dirty} onSave={save} intro={`These values are for ${service.id} only and win over the global ones.`}>
+      {view.targets.length > 0 && (
+        <table className="text-left text-xs">
+          <caption className="pb-1 text-left text-quiet">It will connect to</caption>
+          <tbody>{view.targets.map((t) => <tr key={t.label + t.value}><th className="pr-4 font-normal text-quiet">{t.label}</th><td className="pr-4 font-mono">{t.value}</td><td className="text-quiet">{t.source}</td></tr>)}</tbody>
+        </table>
+      )}
+      {service.settingFields.map((f) => {
+        const value = draft.settings[f.key] ?? '';
+        const change = (v: string) => setDraft({ ...draft, settings: { ...draft.settings, [f.key]: v } });
+        return (
+          <Field key={f.key} label={f.label}>
+            {f.options ? <select className="field" value={value} onChange={(e) => change(e.target.value)}>{[...new Set([value, ...f.options])].map((o) => <option key={o}>{o}</option>)}</select>
+              : <TextInput value={value} onChange={change} />}
+          </Field>
+        );
+      })}
+      {service.propertyHints.map((h) => (
+        <Field key={h.key} label={h.key}>
+          <TextInput secret={h.secret} placeholder="Global value, or the service's own" value={draft.known[h.key] ?? ''} onChange={(v) => setDraft({ ...draft, known: { ...draft.known, [h.key]: v } })} />
+        </Field>
+      ))}
+      <h3 className="text-xs text-quiet">Other properties</h3>
+      <KeyValueRows rows={draft.properties} onChange={(properties) => setDraft({ ...draft, properties })} add="Add property" />
+      <h3 className="text-xs text-quiet">Variables</h3>
+      <KeyValueRows rows={draft.env} onChange={(env) => setDraft({ ...draft, env })} add="Add variable" />
+      <Field label="Start command" note="Replaces the build and run steps. Runs in the service's folder.">
+        <TextInput value={draft.command} onChange={(command) => setDraft({ ...draft, command })} />
+      </Field>
+    </Section>
+  );
+}
+
+export function SettingsPanel({ state, serviceId, onService }: { state: DashboardState; serviceId: string | null; onService(id: string): void }) {
+  const view = state.services.find((s) => s.service.id === serviceId) ?? state.services[0];
+  return (
+    <div className="mx-auto max-w-3xl space-y-6 p-6">
+      {view && <><label className="block max-w-sm"><span className="mb-1 block text-xs text-quiet">Settings for one service</span>
+        <select className="field" value={view.service.id} onChange={(e) => onService(e.target.value)}>{state.services.map((s) => <option key={s.service.id}>{s.service.id}</option>)}</select></label>
+        <ServiceSection key={view.service.id} view={view} /></>}
+      <GlobalSection state={state} />
+      <HostsSection state={state} />
+      <VariablesSection state={state} />
+    </div>
+  );
+}

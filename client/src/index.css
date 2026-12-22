@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  --color-ground: #14181c;
+  --color-panel: #1b2126;
+  --color-raised: #252c33;
+  --color-line: #323b44;
+  --color-text: #e3e8ec;
+  --color-quiet: #9aa7b2;
+  --color-go: #4fc08d;
+  --color-wait: #e5b454;
+  --color-stop: #ef7b6c;
+  --color-note: #7fb7d6;
+}
+
+@layer base {
+  :root { color-scheme: dark; }
+  html, body, #root { height: 100%; }
+  body { @apply bg-ground font-sans text-sm text-text; }
+  button { @apply cursor-pointer; }
+  button:disabled { @apply cursor-default opacity-40; }
+  :focus-visible { outline: 2px solid var(--color-note); outline-offset: 1px; }
+}
+
+@utility btn { @apply rounded border border-line bg-raised px-2.5 py-1 hover:not-disabled:border-quiet; }
+@utility btn-main { @apply rounded border border-go bg-go px-2.5 py-1 font-medium text-ground hover:not-disabled:brightness-110; }
+@utility field { @apply w-full min-w-0 rounded border border-line bg-ground px-2 py-1 font-mono text-xs placeholder:text-quiet/70; }
+
+.xterm { height: 100%; padding: 6px 0 0 8px; }

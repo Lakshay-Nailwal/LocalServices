@@ -59,8 +59,16 @@ export function findHints(values: Values): PropertyHint[] {
   });
 }
 
-/** The variable name Spring accepts for a property. */
-const variableFor = (key: string) => key.replaceAll('-', '').replaceAll('.', '_').toUpperCase();
+/** The variable that sets a property. Spring accepts dashes left out or written as underscores. */
+function variableIn(env: Record<string, string>, key: string): string | undefined {
+  const names = ['', '_'].map((dash) => key.replaceAll('-', dash).replaceAll('.', '_').toUpperCase());
+  return names.find((name) => Object.hasOwn(env, name));
+}
+/** The same for a variable set for every service, apart from those applyGlobals translates. */
+function sharedVariable(rc: RuntimeConfig, key: string): string | undefined {
+  const name = variableIn(rc.globalEnv, key);
+  return name && ![...REWRITTEN, GLOBAL_KAFKA].includes(name) ? name : undefined;
+}
 
 function globalHost(url: string): string | null {
   const authority = /\/\/([^/?;]+)/.exec(url)?.[1] ?? (/^[\w.-]+(:\d+)?$/.test(url) ? url : null);
@@ -77,9 +85,7 @@ export function applyGlobals(values: Values, hints: PropertyHint[], rc: RuntimeC
   if (url && !host) warnings.push('The global database URL has no host, so it is not used.');
 
   for (const { key, group } of hints) {
-    const variable = variableFor(key);
-    if (Object.hasOwn(rc.properties, key) || Object.hasOwn(rc.env, variable)) continue;
-    if (Object.hasOwn(rc.globalEnv, variable) && !REWRITTEN.includes(variable)) continue;
+    if (Object.hasOwn(rc.properties, key) || variableIn(rc.env, key) || sharedVariable(rc, key)) continue;
     if (group === 'messaging') {
       if (rc.globalEnv[GLOBAL_KAFKA]) properties[key] = rc.globalEnv[GLOBAL_KAFKA];
     } else if (isUrlKey(key)) {
@@ -107,11 +113,11 @@ export function targetsOf(values: Values, hints: PropertyHint[], rc: RuntimeConf
   const targets: Target[] = [];
   for (const { key, group } of hints) {
     if (group === 'datasource' && !isUrlKey(key)) continue;
-    const variable = variableFor(key);
-    const mine = rc.properties[key] ?? rc.env[variable];
-    const value = mine ?? properties[key] ?? values.get(key) ?? '';
+    const mine = rc.properties[key] ?? rc.env[variableIn(rc.env, key) ?? ''];
+    const shared = properties[key] ?? rc.globalEnv[sharedVariable(rc, key) ?? ''];
+    const value = mine ?? shared ?? values.get(key) ?? '';
     if (!value) continue;
-    const source = mine !== undefined ? 'service' : Object.hasOwn(properties, key) ? 'global' : 'own file';
+    const source = mine !== undefined ? 'service' : shared !== undefined ? 'global' : 'own file';
     const label = group === 'messaging' ? 'Kafka' : 'Database';
     const shown = group === 'messaging' ? value : describeUrl(value) ?? 'unusual format, not shown';
     if (seen.has(label + shown)) continue;

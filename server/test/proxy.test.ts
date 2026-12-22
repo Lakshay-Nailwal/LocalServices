@@ -63,6 +63,12 @@ describe('startProxy', () => {
     });
   }
 
+  test('a DELETE body of unknown length arrives', async () => {
+    const port = await backend((req, res) => { let text = ''; req.on('data', (c) => { text += c; }).on('end', () => res.end(text)); });
+    const p = await proxy({ 'core-service': { serviceId: 'core' } }, { core: port });
+    const reply = await call(p.port, 'http://core-service/x', { method: 'DELETE', headers: { 'transfer-encoding': 'chunked' }, body: Buffer.from('hello') });
+    expect([reply.status, String(reply.body)]).toEqual([200, 'hello']);
+  });
   test('method, path, query, headers and a 5 MB body arrive unchanged', async () => {
     const seen: { method?: string; url?: string; headers?: http.IncomingHttpHeaders; body?: Buffer } = {};
     const port = await backend((req, res) => {

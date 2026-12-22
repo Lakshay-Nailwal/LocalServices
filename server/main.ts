@@ -59,8 +59,7 @@ export async function startDashboard(options: {
     config, orchestrator,
     clients: socket.clients,
     close: () => closing ??= (async () => {
-      await orchestrator.stopAll();
-      orchestrator.close();
+      await orchestrator.close();
       socket.close();
       await new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); });
     })(),

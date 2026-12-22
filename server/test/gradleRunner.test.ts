@@ -170,6 +170,23 @@ spring:
     expect(e.run.SPRING_DATASOURCE_URL).toBe('jdbc:mysql://mine/z');
     expect(e.json).toEqual({ 'server.port': '8085' });
   });
+  test('a per-service variable may keep the dashes as underscores', async () => {
+    const own = 'x: { hikari: { jdbc-url: "jdbc:mysql://old/a" } }\nspring: { kafka: { bootstrap-servers: "old:9092" } }';
+    const over = { globalEnv: { ...globals, SPRING_KAFKA_BOOTSTRAP_SERVERS: 'global:9092' }, env: { X_HIKARI_JDBC_URL: 'jdbc:mysql://mine/z', SPRING_KAFKA_BOOTSTRAP_SERVERS: 'mine:9092' } };
+    expect((await env(over, own)).json).toEqual({ 'server.port': '8085' });
+    const [s] = await detect(single({ [`svc/${yml()}`]: own }));
+    expect(await runner.describeTargets!(s!, rc(over))).toEqual([
+      { label: 'Database', value: 'mine/z', source: 'service' }, { label: 'Kafka', value: 'mine:9092', source: 'service' },
+    ]);
+  });
+  test('a variable set for every service shows as global', async () => {
+    const [s] = await detect(single({ [`svc/${yml()}`]: 'x: { hikari: { jdbc-url: "jdbc:mysql://old/a" } }' }));
+    expect(await runner.describeTargets!(s!, rc({ globalEnv: { X_HIKARI_JDBC_URL: 'jdbc:mysql://all/z' } }))).toEqual([{ label: 'Database', value: 'all/z', source: 'global' }]);
+  });
+  test('global Kafka shows as global for the standard key', async () => {
+    const [s] = await detect(single({ [`svc/${yml()}`]: 'spring: { kafka: { bootstrap-servers: "old:9092" } }' }));
+    expect(await runner.describeTargets!(s!, rc({ globalEnv: { SPRING_KAFKA_BOOTSTRAP_SERVERS: 'global:9092' } }))).toEqual([{ label: 'Kafka', value: 'global:9092', source: 'global' }]);
+  });
   test('a service without a database gets no database settings', async () => {
     const e = await env({ globalEnv: globals }, 'spring: { x: 1 }');
     expect(e.json).toEqual({ 'server.port': '8085' });

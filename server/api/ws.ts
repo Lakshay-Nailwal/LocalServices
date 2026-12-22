@@ -31,7 +31,7 @@ export function attachSocket(server: Server, deps: { orchestrator: Orchestrator;
   };
 
   server.on('upgrade', (request, socket, head) => {
-    if (new URL(request.url ?? '/', 'http://localhost').pathname !== '/ws' || !isTrusted(request, deps.trustedPorts)) {
+    if (request.url?.split('?')[0] !== '/ws' || !isTrusted(request, deps.trustedPorts)) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       return;
     }

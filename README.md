@@ -28,7 +28,7 @@ To work on the dashboard itself, run `npm run dev` and open <http://127.0.0.1:44
 
 ## Before you start a real service
 
-**A service uses the database and Kafka from its own config unless you override them.** A worker that points to a shared environment will consume real messages. Each row shows where the service will connect, so check it before you start.
+**A service uses the database and Kafka from its own config unless you override them.** A worker that points to a shared environment will consume real messages. Each row shows its database and Kafka, so check them before you start. Other connections, such as Redis, are not shown. To change Redis for every service, add `SPRING_REDIS_HOST` under **Settings > Global**.
 
 ## Settings
 

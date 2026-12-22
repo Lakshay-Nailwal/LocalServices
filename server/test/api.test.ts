@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { connect } from 'node:net';
 import path from 'node:path';
 import { expect, onTestFinished, test } from 'vitest';
 import WebSocket from 'ws';
@@ -168,4 +169,24 @@ test('a corrupt config and a lost root folder are reported, not fatal', async ()
 test('a second dashboard on the same port is refused with a readable message', async () => {
   const t = await dashboard();
   await expect(startDashboard({ home: tree({}), port: t.port, runners: [] })).rejects.toThrow(`Port ${t.port} is already in use. Is the dashboard already running?`);
+});
+test('a malformed socket address does not end the dashboard', async () => {
+  const t = await dashboard();
+  const answer = await new Promise<string>((done) => {
+    let text = '';
+    const raw = connect(t.port, '127.0.0.1', () => raw.write('GET // HTTP/1.1\r\nHost: evil.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n'));
+    raw.on('data', (d) => { text += d; }).on('close', () => done(text));
+  });
+  expect(answer).toContain('403 Forbidden');
+  expect((await t.call('GET', '/api/state')).status).toBe(200);
+});
+test('nothing can start while the dashboard is closing', async () => {
+  const t = await dashboard({ 'slow/fake.json': '{"":{"args":"ignoreTerm=1"}}', 'late/fake.json': '{"":{}}' });
+  await t.call('POST', '/api/services/slow/start', {});
+  await until('healthy', async () => (await t.service('slow')).status === 'Healthy');
+  const closing = t.d.close();
+  const late = await t.call('POST', '/api/services/late/start', {});
+  expect(late).toMatchObject({ status: 409, body: { code: 'CLOSING' } });
+  await closing;
+  expect(t.d.orchestrator.views().map((v) => v.status)).toEqual(['Stopped', 'Stopped']);
 });

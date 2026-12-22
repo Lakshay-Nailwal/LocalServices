@@ -15,7 +15,7 @@ import { gitBranch, groupMemoryMb } from './system.ts';
 
 export interface Timings { pollMs: number; graceMs: number; slowStartMs: number }
 export type StartOptions = { skipBuild?: boolean };
-type StartErrorCode = 'PORT_IN_USE' | 'UNKNOWN_SERVICE' | 'BAD_CONFIG';
+type StartErrorCode = 'PORT_IN_USE' | 'UNKNOWN_SERVICE' | 'BAD_CONFIG' | 'CLOSING';
 export class StartError extends Error {
   code: StartErrorCode;
   constructor(code: StartErrorCode, message: string) { super(message); this.code = code; }
@@ -52,6 +52,7 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
   #builds = new BuildQueue();
   #timers: NodeJS.Timeout[];
   #scan: Promise<void> = Promise.resolve();
+  #closing = false;
   scanErrors: { dir: string; message: string }[] = [];
 
   constructor(deps: { config: ConfigStore; runners: ServiceRunner[]; survivors: SurvivorStore; timings?: Partial<Timings> }) {
@@ -64,7 +65,12 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
     for (const t of this.#timers) t.unref();
   }
 
-  close(): void { for (const t of this.#timers) clearInterval(t); }
+  /** Stops every service and accepts no new starts, so nothing outlives the dashboard. */
+  async close(): Promise<void> {
+    this.#closing = true;
+    for (const t of this.#timers) clearInterval(t);
+    await this.stopAll();
+  }
 
   rescan(): Promise<void> {
     const next = this.#scan.then(async () => {
@@ -117,6 +123,7 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
     const entry = this.#entry(id);
     return this.#inOrder(entry, async () => {
       if (entry.run) return;
+      if (this.#closing) throw new StartError('CLOSING', 'The dashboard is closing.');
       const config = this.#config.get();
       const port = config.services[id]!.port;
       await this.#requireFreePort(port);

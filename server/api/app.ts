@@ -123,7 +123,7 @@ export function createApp(deps: AppDeps): express.Express {
 
   const onError: ErrorRequestHandler = (error, _req, res, _next) => {
     const status = error instanceof ConfigError ? 400
-      : error instanceof StartError ? { PORT_IN_USE: 409, UNKNOWN_SERVICE: 404, BAD_CONFIG: 400 }[error.code]
+      : error instanceof StartError ? { PORT_IN_USE: 409, CLOSING: 409, UNKNOWN_SERVICE: 404, BAD_CONFIG: 400 }[error.code]
       : error?.type?.startsWith?.('entity.') ? 400 : 500;
     if (status === 500) console.error(error);
     res.status(status).json(error instanceof ConfigError ? { error: error.message, code: 'BAD_CONFIG' } : status === 400 && !(error instanceof StartError) ? { error: 'The request could not be read.', code: 'BAD_REQUEST' } : report(error));

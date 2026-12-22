@@ -69,6 +69,8 @@ export async function startProxy(opts: {
     if (LOOPBACK.has(target.hostname) && Number(target.port) === port) return fail(400, 'request loops back to the router.');
 
     const headers = endToEndHeaders(req.rawHeaders);
+    // Node does not frame the body of every method by itself.
+    if (req.headers['transfer-encoding']) headers.push('Transfer-Encoding', 'chunked');
     const viaUrl = decision.kind === 'forward' && target.href !== `http://127.0.0.1:${target.port}/`;
     if (viaUrl) {
       for (let i = 0; i < headers.length; i += 2) if (headers[i]!.toLowerCase() === 'host') headers[i + 1] = target.host;

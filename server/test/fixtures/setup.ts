@@ -15,7 +15,7 @@ export async function setup(repos: Record<string, Spec>, timings = {}) {
   const store = await ConfigStore.open(path.join(root, '.state/config.json'));
   await store.update((c) => { c.rootDir = root; });
   const o = new Orchestrator({ config: store, runners: [fakeRunner], survivors: new SurvivorStore(path.join(root, '.state/processes.json')), timings: { pollMs: 30, graceMs: 1500, slowStartMs: 60_000, ...timings } });
-  onTestFinished(async () => { await o.stopAll(); o.close(); });
+  onTestFinished(() => o.close());
   await o.rescan();
   const ids = o.views().map((v) => v.service.id);
   const ports = await Promise.all(ids.map(freePort));

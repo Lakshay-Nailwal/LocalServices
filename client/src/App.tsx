@@ -119,7 +119,7 @@ export function App({ client }: { client: DashboardClient }) {
           <div className="flex shrink-0 items-start gap-3 py-3">
             <div role="tablist" aria-label="Open logs" className="flex min-w-0 flex-1 flex-wrap gap-1.5">
               {here.map((id) => (
-                <span key={id} className={`flex shrink-0 items-center rounded-lg border pr-1 ${!settings && (layout.split || active === id) ? 'border-line bg-panel' : 'border-transparent text-quiet hover:bg-raised'}`}>
+                <span key={id} className={`flex shrink-0 items-center rounded-lg border pr-1 ${!settings && (layout.split || active === id) ? 'border-accent bg-raised font-semibold text-accent' : 'border-line bg-panel text-quiet hover:bg-raised'}`}>
                   <button type="button" role="tab" aria-selected={!settings && active === id} className="py-1.5 pl-3 pr-1" onClick={() => show([id])}>{id}</button>
                   <button type="button" aria-label={`Close ${id}`} className="rounded px-1.5 text-quiet hover:text-text" onClick={() => close(id)}>×</button>
                 </span>

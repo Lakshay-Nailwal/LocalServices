@@ -192,7 +192,15 @@ java -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=$LOCAL_PROXY_PORT -jar build/li
 
 Settings are saved in `config.json` in this folder. **Passwords in it are plain text.** Only your user account can read the file, and the page never shows a saved password. To start afresh, stop the dashboard and delete the file.
 
-This repo is local only. It has no remote, a hook blocks every push, and another blocks commits of `config.json`. The hooks are switched on by `npm install`.
+`config.json` never goes into git. `config.example.json` shows its layout with placeholder values and is safe to share. On a new machine you can start from it instead of filling in Global settings by hand:
+
+```
+cp -n config.example.json config.json && chmod 600 config.json
+```
+
+Do this while the dashboard is stopped, then put your own values in `config.json`. `cp -n` never replaces a `config.json` you already have. The dashboard asks for your repositories folder on the page and adds the services itself. The Kafka and Redis addresses are only used when you switch them to **Shared**. Never put real values in the example file.
+
+A hook blocks every push, and another blocks commits of `config.json`. The hooks are switched on by `npm install`.
 
 The dashboard can run commands, so it answers only on this machine and only to its own page.
 

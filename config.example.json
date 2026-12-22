@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "rootDir": null,
+  "globalEnv": {
+    "SPRING_DATASOURCE_URL": "jdbc:mysql://your-db-host:3306/your-database",
+    "SPRING_DATASOURCE_USERNAME": "your-username",
+    "SPRING_DATASOURCE_PASSWORD": "your-password",
+    "SPRING_KAFKA_BOOTSTRAP_SERVERS": "your-kafka-host:9092",
+    "SPRING_REDIS_HOST": "your-redis-host"
+  },
+  "local": {
+    "kafka": true,
+    "redis": true
+  },
+  "hostRoutes": {},
+  "envMappings": {},
+  "services": {}
+}

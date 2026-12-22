@@ -95,3 +95,12 @@ describe('masking', () => {
     expect(() => unmaskInto({ NEW_PASSWORD: MASK }, {})).toThrow(ConfigError);
   });
 });
+
+test('the example settings file loads as it is, and holds only placeholders', async () => {
+  const text = await readFile(new URL('../../config.example.json', import.meta.url), 'utf8');
+  await writeFile(file, text);
+  const store = await ConfigStore.open(file);
+  expect(store.recoveredFrom).toBeNull();
+  expect(store.get()).toEqual(JSON.parse(text));
+  for (const value of Object.values(store.get().globalEnv)) expect(value).toContain('your-');
+});

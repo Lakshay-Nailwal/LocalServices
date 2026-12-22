@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { DashboardState, LogEntry } from '../../server/types.ts';
@@ -87,4 +87,26 @@ test('an empty log shows a skeleton while its service starts, until the first li
   expect(screen.getByRole('status').textContent).toBe('Waiting for local Kafka');
   t.log();
   expect(screen.queryByRole('status')).toBeNull();
+});
+test('backend, UI and app have their own screen, list and logs', async () => {
+  const web = view('web'); web.service = { ...web.service, area: 'ui', followsServices: true };
+  start(state([view('api'), web]));
+  const go = (name: string) => userEvent.click(within(screen.getByRole('navigation', { name: 'Screens' })).getByRole('button', { name }));
+  const rows = () => screen.queryAllByRole('listitem').map((l) => l.getAttribute('aria-label'));
+  await userEvent.click(screen.getByRole('button', { name: 'Show logs of api' }));
+  await userEvent.type(screen.getByLabelText('Search services', { selector: ':not([hidden] *)' }), 'ap');
+  expect(rows()).toEqual(['api']);
+  await go('UI');
+  expect(rows()).toEqual(['web']);
+  expect(screen.queryByRole('tab', { name: 'api' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^(Any env|Prod) \(/ })).toBeNull();
+  expect(within(screen.getByRole('listitem', { name: 'web' })).queryByRole('group', { name: /environment/i })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Show logs of web' }));
+  expect([screen.getByTestId('term-web').hidden, screen.getByTestId('term-api').hidden]).toEqual([false, true]);
+  await go('App');
+  expect(screen.getByText(/not supported yet/)).toBeTruthy();
+  await go('Backend');
+  expect(screen.getByTestId('term-api').hidden).toBe(false);
+  expect((screen.getByRole('searchbox', { name: 'Search services' }) as HTMLInputElement).value).toBe('ap');
+  expect(localStorage.getItem('dashboard-area')).toBe('backend');
 });

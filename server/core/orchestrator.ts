@@ -247,7 +247,9 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
         service = entry.service;
         run.fingerprint = this.#fingerprint(service, config);
       }
+      const gateway = await this.#runnerOf(service).gateway?.(service, this.#runtime(service, config, 0));
       proxy = await startProxy({
+        gateway: gateway && { ...gateway, paths: () => [...this.#entries.values()].flatMap((e) => (e.service.gatewayPaths ?? []).map((path) => ({ path, serviceId: e.service.id, environment: environmentOf(this.#config.get(), e.service.id) }))) },
         getRoutes: () => effectiveRoutes(this.#config.get(), [...this.#entries.values()].map((e) => e.service)),
         portOfRunning: (id) => this.#entries.get(id)?.run?.port ?? null,
         onReject: (message) => log.system(message),
@@ -383,7 +385,7 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
     return {
       port: saved.port, proxyPort,
       settings: { ...service.defaultSettings, ...saved.settings },
-      production: environment === 'prod',
+      environment, production: environment === 'prod',
       globalEnv: { ...config.globalEnv, ...Object.fromEntries(Object.entries(environmentValues(config, environment)).filter(([, v]) => v.trim())) }, local: Object.fromEntries(LOCAL_NAMES.filter((n) => config.local[n]).map((n) => [n, LOCAL_ADDRESS[n]])), env: { ...mapped, ...saved.env }, properties: saved.properties,
     };
   }

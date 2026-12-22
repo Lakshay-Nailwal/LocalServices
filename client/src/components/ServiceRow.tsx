@@ -78,9 +78,10 @@ export function ServiceRow({ view, error, onStart, onStop, onRestart, onOpen, on
         <PortInput id={id} port={config.port} />
         <span>{service.runnerLabel}</span>
         {view.phase && <span>{view.phase}</span>}
+        {service.area === 'ui' && status === 'Healthy' && <a className="text-accent underline" href={`http://localhost:${config.port}`} target="_blank" rel="noreferrer">Open page</a>}
         {view.memoryMb !== null && <span className="tabular-nums">{view.memoryMb} MB</span>}
       </div>
-      <EnvironmentSwitch view={view} />
+      {service.followsServices ? <p className="mt-2 pl-6 text-xs text-quiet">Shows data from your backend services, each on its own environment</p> : <EnvironmentSwitch view={view} />}
       <div className="space-y-0.5 pl-6 text-xs">
         {view.targets.map((t) => <p key={t.label + t.value} className="mt-1 flex gap-1.5 text-quiet"><span className="w-14 shrink-0">{t.label}</span><span className="min-w-0 font-mono break-all text-text">{t.value}</span>{t.source === 'local' && <span className="shrink-0 rounded-full bg-raised px-1.5">local</span>}</p>)}
         {service.warning && <p className="text-wait">{service.warning}</p>}

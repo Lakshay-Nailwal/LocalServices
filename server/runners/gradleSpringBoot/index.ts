@@ -3,9 +3,9 @@ import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { DetectedService, Jdk } from '../../types.ts';
 import type { ServiceRunner } from '../types.ts';
-import { dockerTimeZone, findApps, IRREGULAR_HOSTS } from './detect.ts';
+import { dockerTimeZone, findApps, gatewayPaths, IRREGULAR_HOSTS } from './detect.ts';
 import { defaultJdk, listJdks } from './jdk.ts';
-import { applyGlobals, findHints, readOwnConfig, REWRITTEN, sharedValues, targetsOf } from './springConfig.ts';
+import { applyGlobals, findHints, readOwnConfig, REWRITTEN, sharedValues, STAND_IN, targetsOf, unsetVariables } from './springConfig.ts';
 
 /** Splits on spaces, keeping quoted parts together. */
 export function splitArgs(text: string): string[] {
@@ -40,6 +40,7 @@ export function gradleSpringBootRunner(deps: {
       jdks ??= (deps.listJdks ?? listJdks)();
       const installed = await jdks;
       const zone = await dockerTimeZone(dir);
+      const paths = await gatewayPaths(dir);
       const aliases = [repo, ...(IRREGULAR_HOSTS[repo] ?? [])];
       return Promise.all(apps.map(async (module): Promise<DetectedService> => {
         const moduleDir = path.join(dir, ...module.split(':'));
@@ -50,6 +51,7 @@ export function gradleSpringBootRunner(deps: {
           runnerType: 'gradle-spring-boot', runnerLabel: 'Gradle',
           repoDir: dir, moduleDir,
           hostAliases: !module || module === 'api' ? aliases : [],
+          gatewayPaths: !module || module === 'api' ? paths : [],
           // Without a heap limit, each JVM may take a quarter of the machine's memory.
           defaultSettings: { jdkHome: defaultJdk(installed), jvmArgs: ['-Xmx768m', zone && `-Duser.timezone=${zone}`].filter(Boolean).join(' ') },
           settingFields: [{ key: 'jdkHome', label: 'Java', options: installed.map((j) => j.home) }, { key: 'jvmArgs', label: 'JVM arguments' }],
@@ -83,10 +85,12 @@ export function gradleSpringBootRunner(deps: {
       const { properties, warnings } = applyGlobals(values, service.propertyHints, rc);
       const java: Record<string, string> = rc.settings.jdkHome ? { JAVA_HOME: rc.settings.jdkHome } : {};
       const shared = Object.fromEntries(Object.entries(sharedValues(rc)).filter(([k]) => !REWRITTEN.includes(k)));
+      const unset = unsetVariables(values, { ...process.env, ...shared, ...rc.env, ...rc.properties });
+      if (unset.length) warnings.push(`No value is set for ${unset.join(', ')}, so "${STAND_IN}" is used. Calls that need the real value will fail. Set it under Edit if you need it.`);
       return {
         prepare: java,
         run: {
-          SPRING_OUTPUT_ANSI_ENABLED: 'ALWAYS', ...java, ...shared, ...rc.env,
+          SPRING_OUTPUT_ANSI_ENABLED: 'ALWAYS', ...java, ...Object.fromEntries(unset.map((name) => [name, STAND_IN])), ...shared, ...rc.env,
           SERVER_PORT: String(rc.port),
           // Outranks plain variables, so the port is repeated here. It also keeps passwords off the command line.
           SPRING_APPLICATION_JSON: JSON.stringify({ ...properties, 'server.port': String(rc.port) }),

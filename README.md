@@ -1,6 +1,6 @@
 # Local service dashboard
 
-Build, start and watch several Spring Boot services on your machine from one page. Calls between them go to your local copies. It never edits a service's config files; settings are passed in at start.
+Build, start and watch several Spring Boot services, and the UI that uses them, on your machine from one page. Calls between them go to your local copies. It never edits a service's config files; settings are passed in at start.
 
 ## Set up
 
@@ -58,6 +58,16 @@ Values for one service win over global ones. Restart a running service to apply 
 | Hosts | Where calls to a service go when it is not running here, such as a staging URL |
 | Variables | Points a variable such as `APP_USER_URL` at a local service |
 
+### UI projects
+
+The **UI** screen lists older Angular projects (with an `.angular-cli.json`). They run on `http://localhost:4200`. Calls to `/api/...` go to the service that owns the path **if it runs here**, and otherwise to the environment chosen for that service on the **Backend** screen. So a UI has no environment of its own. Paths come from each repo's `k8s/qa2/vars.yml`.
+
+- The project needs a `local` environment whose `apiUrl` is `/api`.
+- It needs Node 22 or older: `nvm install 22`. The dashboard itself still needs Node 24.
+- The first start installs the packages and takes a few minutes.
+- Calls that no service in your folder owns go to QA2.
+- A service set to Prod must be running here. The UI never calls live Prod.
+
 ### Prod
 
 Prod means the prod **database** with Staging's Kafka and Redis (or the local ones). To protect live data:
@@ -96,6 +106,7 @@ cp -n config.example.json config.json && chmod 600 config.json
 | Call blocked | Start the service it called, or give it a URL under **Hosts** |
 | Memory is low | Stop services, or lower `-Xmx` in **JVM arguments** |
 | Permission denied on Git pull or Switch branch | `git fetch` must work without asking for a password. Try `ssh-add` |
+| A call fails with `not-set-locally` | The service needs a real value, such as an AWS key. Set that variable under **Edit** |
 
 ## Development
 
@@ -105,4 +116,4 @@ cp -n config.example.json config.json && chmod 600 config.json
 | `npm test` | All tests, with fake services only |
 | `npm run typecheck` | Type checks |
 
-Only Gradle Spring Boot is supported today. To support another kind of service, see [Adding a runner](docs/adding-a-runner.md).
+Gradle Spring Boot and older Angular projects are supported today. To support another kind of service, see [Adding a runner](docs/adding-a-runner.md).

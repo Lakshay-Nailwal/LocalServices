@@ -28,11 +28,12 @@ export async function discover(rootDir: string, runners: ServiceRunner[]): Promi
 export function reconcile(config: DashboardConfig, services: DetectedService[]): void {
   const used = new Set(Object.values(config.services).map((s) => s.port));
   let port = FIRST_PORT;
-  for (const { id } of services) {
+  for (const { id, preferredPort } of services) {
     if (Object.hasOwn(config.services, id)) continue;
     while (used.has(port)) port++;
-    used.add(port);
-    config.services[id] = { port, selected: false, settings: {}, env: {}, properties: {} };
+    const chosen = preferredPort && !used.has(preferredPort) ? preferredPort : port;
+    used.add(chosen);
+    config.services[id] = { port: chosen, selected: false, settings: {}, env: {}, properties: {} };
   }
 }
 

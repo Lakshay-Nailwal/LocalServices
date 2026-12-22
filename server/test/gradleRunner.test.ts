@@ -1,6 +1,6 @@
 import { utimesSync } from 'node:fs';
 import path from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { gradleSpringBootRunner } from '../runners/gradleSpringBoot/index.ts';
 import { readOnlyUrl } from '../runners/gradleSpringBoot/springConfig.ts';
 import { parseJavaHomeList } from '../runners/gradleSpringBoot/jdk.ts';
@@ -143,6 +143,18 @@ spring:
 
   test('the build gets Java only', async () => {
     expect((await env({ env: { X_PASSWORD: 'x' }, globalEnv: globals })).prepare).toEqual({ JAVA_HOME: '/jdk11' });
+  });
+  test('a variable the service asks for and nobody set gets a stand-in, and the log says so', async () => {
+    const text = 'aws: { id: "${T_AWS_ID}", secret: "${T_AWS_SECRET}", region: "${T_REGION:ap-south-1}" }\nname: x\nlabel: "[${name}, %X{T_TRACE}] ${T_URL}/a"\n';
+    const e = await env({ env: { T_AWS_ID: 'mine' }, globalEnv: { T_URL: 'http://u' } }, text);
+    expect(e.run).toMatchObject({ T_AWS_ID: 'mine', T_AWS_SECRET: 'not-set-locally', T_URL: 'http://u' });
+    expect(Object.keys(e.run).filter((k) => ['T_REGION', 'T_TRACE', 'name'].includes(k))).toEqual([]);
+    expect(e.warnings).toEqual([expect.stringMatching(/^No value is set for T_AWS_SECRET, so/)]);
+    expect((await env({ properties: { T_AWS_ID: 'p' } }, 'a: "${T_AWS_ID}"')).run.T_AWS_ID).toBeUndefined();
+    vi.stubEnv('T_AWS_ID', 'inherited');
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    expect((await env({}, 'a: "${T_AWS_ID}"')).run.T_AWS_ID).toBeUndefined();
+    expect((await env({}, config)).warnings).toEqual([]);
   });
   test('the assigned port wins over a port property', async () => {
     const e = await env({ properties: { 'server.port': '9', 'app.x': 'y' }, env: { A: '1' } });

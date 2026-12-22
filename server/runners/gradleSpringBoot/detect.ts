@@ -49,3 +49,13 @@ export async function dockerTimeZone(repoDir: string): Promise<string | null> {
   const text = await readFile(path.join(repoDir, 'Dockerfile'), 'utf8').catch(() => '');
   return /^(?!\s*#).*-Duser\.timezone=([A-Za-z0-9_+/-]+)/m.exec(text)?.[1] ?? null;
 }
+
+/** The paths the shared gateway sends to this repo, from its deployment settings. */
+export async function gatewayPaths(dir: string): Promise<string[]> {
+  for (const environment of ['qa2', 'staging']) {
+    const text = await readFile(path.join(dir, 'k8s', environment, 'vars.yml'), 'utf8').catch(() => '');
+    const routes = [...text.matchAll(/^route:\s*["']?(\/[\w./-]*\w)\/?["']?\s*$/gm)].map((m) => m[1]!);
+    if (routes.length) return [...new Set(routes)];
+  }
+  return [];
+}

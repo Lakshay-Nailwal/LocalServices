@@ -59,11 +59,15 @@ test('routes are matched automatically and saved ones add exceptions', () => {
 });
 
 const workspace = '/Users/lakshay.nailwal/Desktop/repository';
-test.skipIf(!existsSync(workspace))('finds the 27 real apps, read-only', async () => {
+test.skipIf(!existsSync(workspace))('finds the 27 real backend apps and the UI, read-only', async () => {
   const { services, errors } = await discover(workspace, runners);
   const ids = services.map((s) => s.id);
   expect(errors).toEqual([]);
-  expect(ids).toHaveLength(27);
+  expect(services.filter((s) => s.area !== 'ui')).toHaveLength(27);
+  expect(services.filter((s) => s.area === 'ui').map((s) => s.id)).toEqual(['mercury-nebula']);
+  // No two services may claim one path.
+  const paths = services.flatMap((s) => s.gatewayPaths ?? []);
+  expect(new Set(paths).size).toBe(paths.length);
   expect(ids.filter((i) => i.includes(':'))).toEqual(['bookkeeper:api', 'bookkeeper:migration', 'bookkeeper:worker', 'mercury-inventory-service:api', 'mercury-inventory-service:worker']);
   expect(ids).not.toContain('scm-utils');
   expect(automaticRoutes(services)['inventory-service']).toEqual({ serviceId: 'mercury-inventory-service:api' });

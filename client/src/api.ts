@@ -32,7 +32,6 @@ export const api = {
   start: (ids: string[], skipBuild: boolean, confirm?: string) => request<{ results: StartResult[] }>('POST', 'start', { ids, skipBuild, confirm }),
   restart: (id: string, skipBuild: boolean, confirm?: string) => request<void>('POST', `${service(id)}/restart`, { skipBuild, confirm }),
   stop: (ids: string[]) => request<void>('POST', 'stop', { ids }),
-  stopAll: () => request<void>('POST', 'stop-all'),
   pull: (id: string) => request<{ message: string }>('POST', `${service(id)}/pull`),
   switchBranch: (id: string, branch: string) => request<{ message: string }>('POST', `${service(id)}/switch`, { branch }),
   clearLogs: (id: string) => request<void>('DELETE', `${service(id)}/logs`),

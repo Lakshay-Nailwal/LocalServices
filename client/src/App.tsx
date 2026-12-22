@@ -1,15 +1,17 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
-import type { DashboardState } from '../../server/types.ts';
+import type { Area, DashboardState } from '../../server/types.ts';
 import { api, messageOf } from './api.ts';
 import { LogPane } from './components/LogPane.tsx';
 import { GlobalSettings, ServiceSettings } from './components/SettingsPanel.tsx';
 import { Sidebar } from './components/Sidebar.tsx';
 import { Skeleton } from './components/Skeleton.tsx';
 import { ThemePicker } from './components/ThemePicker.tsx';
+import { AREAS, areaOf } from './environments.ts';
 import { applyTheme, savedTheme } from './themes.ts';
 import type { DashboardClient } from './dashboardClient.ts';
 
 const LAYOUT = 'dashboard-layout';
+const AREA = 'dashboard-area';
 interface Layout { open: string[]; active: string | null; split: boolean }
 function savedLayout(): Layout {
   try {
@@ -55,6 +57,7 @@ function Notices({ state, connected }: { state: DashboardState; connected: boole
 export function App({ client }: { client: DashboardClient }) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [layout, setLayout] = useState(savedLayout);
+  const [area, setArea] = useState<Area>(() => AREAS.find((a) => a.id === localStorage.getItem(AREA))?.id ?? 'backend');
   const [page, setPage] = useState<'logs' | 'global' | 'service'>('logs');
   const [theme, setTheme] = useState(savedTheme);
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
@@ -77,12 +80,22 @@ export function App({ client }: { client: DashboardClient }) {
   const settings = page !== 'logs';
   const show = (ids: string[]) => { setPage('logs'); setLayout((l) => ({ ...l, open: [...new Set([...l.open, ...ids])], active: ids.at(-1) ?? l.active })); };
   const close = (id: string) => setLayout((l) => { const open = l.open.filter((o) => o !== id); return { ...l, open, active: l.active === id ? open.at(-1) ?? null : l.active }; });
-  const columns = !layout.split || layout.open.length < 2 ? 1 : layout.open.length > 4 ? 3 : 2;
+  // Every open log stays mounted. Each screen shows its own.
+  const areaOfId = (id: string) => areaOf(state.services.find((s) => s.service.id === id)?.service);
+  const here = layout.open.filter((id) => areaOfId(id) === area);
+  const active = layout.active && here.includes(layout.active) ? layout.active : here.at(-1) ?? null;
+  const columns = !layout.split || here.length < 2 ? 1 : here.length > 4 ? 3 : 2;
 
   return (
     <div className="flex h-full flex-col">
       <header className="flex shrink-0 items-center gap-4 border-b border-line bg-panel px-4 py-2.5">
-        <h1 className="flex-1 text-base font-semibold">Local services</h1>
+        <h1 className="text-base font-semibold">Local services</h1>
+        <nav aria-label="Screens" className="flex flex-1 gap-1">
+          {AREAS.map((a) => (
+            <button key={a.id} type="button" aria-current={area === a.id ? 'page' : undefined} onClick={() => { setArea(a.id); localStorage.setItem(AREA, a.id); setPage('logs'); }}
+              className="rounded-lg px-3 py-1.5 text-quiet transition-colors hover:bg-raised aria-[current=page]:bg-raised aria-[current=page]:font-semibold aria-[current=page]:text-accent">{a.label}</button>
+          ))}
+        </nav>
         <ThemePicker theme={theme} onTheme={(id) => { applyTheme(id); setTheme(id); }} />
         <button type="button" aria-pressed={page === 'global'} className="btn aria-pressed:border-accent aria-pressed:bg-raised aria-pressed:text-accent" onClick={() => setPage(page === 'global' ? 'logs' : 'global')}>Global settings</button>
       </header>
@@ -94,14 +107,18 @@ export function App({ client }: { client: DashboardClient }) {
               <div className="flex items-center gap-1"><span className="min-w-0 flex-1 truncate font-mono" title={state.config.rootDir}>{state.config.rootDir}</span>
                 <button type="button" className="btn-small" onClick={() => void api.rescan().catch(() => {})}>Rescan</button><button type="button" className="btn-small" onClick={() => setChangingRoot(true)}>Change</button></div>)}
           </div>
-          <div className="min-h-0 flex-1"><Sidebar state={state} onOpen={show} onSettings={(id) => { setSettingsFor(id); setPage('service'); }} /></div>
+          {/* All stay mounted, so a search or an error on one screen survives a look at another. */}
+          {AREAS.map((a) => {
+            const services = state.services.filter((s) => areaOf(s.service) === a.id);
+            return <div key={a.id} hidden={a.id !== area} className="min-h-0 flex-1">{a.id === 'app' && !services.length ? <p className="px-4 py-6 text-quiet">{a.empty}</p> : <Sidebar state={{ ...state, services }} empty={a.empty} onOpen={show} onSettings={(id) => { setSettingsFor(id); setPage('service'); }} />}</div>;
+          })}
         </aside>
         <main className="flex min-w-0 flex-1 flex-col pr-4 pb-4">
           <div className="flex shrink-0 items-center gap-3 py-3">
             <div role="tablist" aria-label="Open logs" className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
-              {layout.open.map((id) => (
-                <span key={id} className={`flex shrink-0 items-center rounded-lg border pr-1 ${!settings && (layout.split || layout.active === id) ? 'border-line bg-panel' : 'border-transparent text-quiet hover:bg-raised'}`}>
-                  <button type="button" role="tab" aria-selected={!settings && layout.active === id} className="py-1.5 pl-3 pr-1" onClick={() => show([id])}>{id}</button>
+              {here.map((id) => (
+                <span key={id} className={`flex shrink-0 items-center rounded-lg border pr-1 ${!settings && (layout.split || active === id) ? 'border-line bg-panel' : 'border-transparent text-quiet hover:bg-raised'}`}>
+                  <button type="button" role="tab" aria-selected={!settings && active === id} className="py-1.5 pl-3 pr-1" onClick={() => show([id])}>{id}</button>
                   <button type="button" aria-label={`Close ${id}`} className="rounded px-1.5 text-quiet hover:text-text" onClick={() => close(id)}>×</button>
                 </span>
               ))}
@@ -115,8 +132,8 @@ export function App({ client }: { client: DashboardClient }) {
           <div className={page === 'global' ? 'min-h-0 flex-1 overflow-y-auto' : 'hidden'}><GlobalSettings state={state} /></div>
           <div className={page === 'service' ? 'min-h-0 flex-1 overflow-y-auto' : 'hidden'}><ServiceSettings state={state} serviceId={settingsFor} onService={setSettingsFor} /></div>
           <div className={settings ? 'hidden' : 'grid min-h-0 flex-1 auto-rows-fr gap-3'} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
-            {layout.open.length === 0 && <p className="p-8 text-quiet">Start a service, or click its name to see its logs.</p>}
-            {layout.open.map((id) => <LogPane key={id} id={id} client={client} visible={layout.split || layout.active === id} theme={theme} />)}
+            {here.length === 0 && area !== 'app' && <p className="p-8 text-quiet">Start a service, or click its name to see its logs.</p>}
+            {layout.open.map((id) => <LogPane key={id} id={id} client={client} visible={here.includes(id) && (layout.split || active === id)} theme={theme} />)}
           </div>
         </main>
       </div>

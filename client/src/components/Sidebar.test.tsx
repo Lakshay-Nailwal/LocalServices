@@ -59,7 +59,8 @@ test('stop selected, stop all, and nothing selected', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Stop selected' }));
   expect(api.stop).toHaveBeenCalledWith(['a']);
   await userEvent.click(screen.getByRole('button', { name: 'Stop all' }));
-  expect(api.stopAll).toHaveBeenCalled();
+  expect(api.stop).toHaveBeenCalledTimes(2);
+  expect(api.stop).toHaveBeenLastCalledWith(['a']);
 });
 test('checking a box saves it', async () => {
   show(state([view('a')]));

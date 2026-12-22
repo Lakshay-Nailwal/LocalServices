@@ -178,3 +178,15 @@ export function targetsOf(values: Values, hints: PropertyHint[], rc: RuntimeConf
   }
   return targets.sort((a, b) => a.label.localeCompare(b.label));
 }
+
+/** Stands in for a variable nobody set. It is easy to recognise when it turns up in an error. */
+export const STAND_IN = 'not-set-locally';
+
+/**
+ * Variables the service's settings ask for, as in ${AWS_ACCESS_KEY_ID}, with no default and no value anywhere.
+ * Spring refuses to start without them. Names in capitals only: others refer to the service's own settings.
+ */
+export function unsetVariables(values: Values, given: Record<string, string | undefined>): string[] {
+  const asked = [...values.values()].flatMap((v) => [...v.matchAll(/\$\{([A-Z][A-Z0-9_]*)\}/g)].map((m) => m[1]!));
+  return [...new Set(asked)].filter((name) => given[name] === undefined && !values.has(name)).sort();
+}

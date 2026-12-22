@@ -1,12 +1,37 @@
 import http from 'node:http';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
-import type { HostRoute } from '../types.ts';
+import type { Environment, HostRoute } from '../types.ts';
 
 export type RouteDecision =
   | { kind: 'forward'; target: URL }
   | { kind: 'passthrough' }
   | { kind: 'reject'; reason: string };
+
+/** What a page calls under one prefix, as the shared gateway would route it. */
+export interface Gateway {
+  prefix: string;
+  /** The shared gateway of each environment. Prod is left out, so a page can never change live data. */
+  shared: Record<Exclude<Environment, 'prod'>, string>;
+  paths(): { path: string; serviceId: string; environment: Environment }[];
+}
+export type GatewayDecision = { base: URL; rest: string; local: string | null } | { reject: string };
+
+/**
+ * The longest path wins, and it is cut off, as the shared gateway does. A service that is not running here is
+ * reached in the environment chosen for it; a path no service here owns, in QA2.
+ */
+export function decideGateway(url: string, gateway: Gateway, portOfRunning: (serviceId: string) => number | null): GatewayDecision | null {
+  const under = (prefix: string) => url === prefix || url.startsWith(`${prefix}/`) || url.startsWith(`${prefix}?`);
+  if (!under(gateway.prefix)) return null;
+  const owner = gateway.paths().filter((p) => under(p.path)).sort((a, b) => b.path.length - a.path.length)[0];
+  const port = owner ? portOfRunning(owner.serviceId) : null;
+  const cut = (prefix: string) => url.slice(prefix.length).replace(/^(?!\/)/, '/');
+  if (owner && port !== null) return { base: new URL(`http://127.0.0.1:${port}/`), rest: cut(owner.path), local: owner.serviceId };
+  const environment = owner?.environment ?? 'qa2';
+  if (environment === 'prod') return { reject: `${owner!.serviceId} is set to Prod and is not running here. Start it, or choose QA2 or Staging for it.` };
+  return { base: new URL(gateway.shared[environment]), rest: cut(gateway.prefix), local: null };
+}
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 const HOP_BY_HOP = new Set([
@@ -51,12 +76,26 @@ export async function startProxy(opts: {
   getRoutes(): Record<string, HostRoute>;
   portOfRunning(serviceId: string): number | null;
   onReject(message: string): void;
+  gateway?: Gateway;
 }): Promise<{ port: number; close(): Promise<void> }> {
   const server = http.createServer((req, res) => {
     const fail = (status: number, message: string) => {
       if (res.headersSent) { res.destroy(); return; }
       res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', connection: 'close' }).end(`Local dashboard: ${message}\n`);
     };
+    const viaGateway = opts.gateway && req.url?.startsWith('/') ? decideGateway(req.url, opts.gateway, opts.portOfRunning) : null;
+    if (viaGateway && 'reject' in viaGateway) {
+      opts.onReject(`Call blocked: ${req.method} ${req.url!.replace(/\?.*/, '')} - ${viaGateway.reject}`);
+      return fail(502, viaGateway.reject);
+    }
+    if (viaGateway) {
+      const { base, rest, local } = viaGateway;
+      // The page and this address look the same to the browser, so the service need not judge where the call came from.
+      const headers = endToEndHeaders(req.rawHeaders).filter((_, i, all) => !/^(origin|referer)$/i.test(all[i - (i % 2)]!));
+      if (req.headers['transfer-encoding']) headers.push('Transfer-Encoding', 'chunked');
+      for (let i = 0; i < headers.length; i += 2) if (headers[i]!.toLowerCase() === 'host') headers[i + 1] = base.host;
+      return send(base, base.pathname.replace(/\/$/, '') + rest, headers, `${req.method} ${req.url!.replace(/\?.*/, '')}`, local ?? base.hostname);
+    }
     const asked = parseAbsolute(req.url);
     if (!asked) return fail(400, 'this address only routes calls between services.');
 
@@ -75,28 +114,32 @@ export async function startProxy(opts: {
     if (viaUrl) {
       for (let i = 0; i < headers.length; i += 2) if (headers[i]!.toLowerCase() === 'host') headers[i + 1] = target.host;
     }
-    const secure = target.protocol === 'https:';
-    const upstream = (secure ? https : http).request({
-      host: target.hostname.replace(/^\[|\]$/g, ''),
-      port: target.port || (secure ? 443 : 80),
-      method: req.method,
-      path: target.pathname.replace(/\/$/, '') + asked.pathname + asked.search,
-      headers,
-      agent: false,
-    });
-    upstream.on('response', (reply) => {
-      res.writeHead(reply.statusCode!, reply.statusMessage, endToEndHeaders(reply.rawHeaders));
-      reply.pipe(res);
-      reply.on('error', () => res.destroy());
-    });
-    upstream.on('error', (error: NodeJS.ErrnoException) => {
-      if (res.destroyed) return;
-      const why = error.code === 'ECONNREFUSED' ? 'is not accepting connections yet' : `failed: ${error.message}`;
-      opts.onReject(`Call failed: ${req.method} ${asked.origin}${asked.pathname} - ${asked.hostname} ${why}`);
-      fail(502, `${asked.hostname} ${why}`);
-    });
-    res.on('close', () => { if (!res.writableFinished) upstream.destroy(); });
-    req.pipe(upstream);
+    send(target, target.pathname.replace(/\/$/, '') + asked.pathname + asked.search, headers, `${req.method} ${asked.origin}${asked.pathname}`, asked.hostname);
+
+    function send(to: URL, path: string, headers: string[], call: string, name: string): void {
+      const secure = to.protocol === 'https:';
+      const upstream = (secure ? https : http).request({
+        host: to.hostname.replace(/^\[|\]$/g, ''),
+        port: to.port || (secure ? 443 : 80),
+        method: req.method,
+        path,
+        headers,
+        agent: false,
+      });
+      upstream.on('response', (reply) => {
+        res.writeHead(reply.statusCode!, reply.statusMessage, endToEndHeaders(reply.rawHeaders));
+        reply.pipe(res);
+        reply.on('error', () => res.destroy());
+      });
+      upstream.on('error', (error: NodeJS.ErrnoException) => {
+        if (res.destroyed) return;
+        const why = error.code === 'ECONNREFUSED' ? 'is not accepting connections yet' : `failed: ${error.message}`;
+        opts.onReject(`Call failed: ${call} - ${name} ${why}`);
+        fail(502, `${name} ${why}`);
+      });
+      res.on('close', () => { if (!res.writableFinished) upstream.destroy(); });
+      req.pipe(upstream);
+    }
   });
   // Callers apply their own timeouts; a long upload or a paused debugger must not be cut off here.
   server.requestTimeout = 0;

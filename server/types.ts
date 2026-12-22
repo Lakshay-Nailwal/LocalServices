@@ -10,6 +10,8 @@ export interface Target { label: string; value: string; source: 'service' | 'loc
 /** Where services find their database, Kafka and Redis when those are not local. */
 export type Environment = 'qa2' | 'staging' | 'prod';
 
+export type Area = 'backend' | 'ui' | 'app';
+
 /** What the dashboard can run in Docker. */
 export type LocalName = 'kafka' | 'redis';
 export interface ContainerView { status: 'stopped' | 'starting' | 'running'; address: string; error?: string }
@@ -20,10 +22,18 @@ export interface DetectedService {
   id: string;
   runnerType: string;
   runnerLabel: string;
+  /** The screen it is shown on. Backend when left out. */
+  area?: Area;
   repoDir: string;
   moduleDir: string;
   /** Host names that calls to this service use. */
   hostAliases: string[];
+  /** Paths that reach this service through the shared gateway, such as "/api/inward". */
+  gatewayPaths?: string[];
+  /** Used when it is still free the first time the service is found. */
+  preferredPort?: number;
+  /** It has no environment of its own, because it follows the services it calls. */
+  followsServices?: boolean;
   defaultSettings: Record<string, string>;
   settingFields: SettingField[];
   propertyHints: PropertyHint[];

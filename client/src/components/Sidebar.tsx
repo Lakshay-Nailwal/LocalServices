@@ -8,7 +8,7 @@ import { ServiceRow } from './ServiceRow.tsx';
 /** Anything that was started and is not stopped, so a crashed service stays in view. */
 const isRunning = (s: ServiceView) => s.status !== 'Stopped';
 
-export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; onOpen(ids: string[]): void; onSettings(id: string): void }) {
+export function Sidebar({ state, empty = 'No services were found in this folder.', onOpen, onSettings }: { state: DashboardState; empty?: string; onOpen(ids: string[]): void; onSettings(id: string): void }) {
   const [skipBuild, setSkipBuild] = useState(false);
   const [query, setQuery] = useState('');
   // Chosen once, when the page opens: the list must not change under someone who is starting services from it.
@@ -41,6 +41,7 @@ export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; 
   const running = inEnvironment.filter(isRunning);
   // Each filter counts what the other one leaves, so a number is what a click will show.
   const countable = state.services.filter((s) => !onlyRunning || isRunning(s));
+  const hasEnvironments = state.services.some((s) => !s.service.followsServices);
   const name = environment ? `${labelOf(environment)} ` : '';
   const shown = (onlyRunning ? running : inEnvironment).filter((s) => !wanted || s.service.id.toLowerCase().includes(wanted) || s.branch?.toLowerCase().includes(wanted));
   const all = state.services.map((s) => s.service.id);
@@ -50,13 +51,13 @@ export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; 
       {asking && <ProdDialog ids={asking.ids} onCancel={() => setAsking(null)} onConfirm={(word) => { asking.go(word); setAsking(null); }} />}
       <div className="space-y-3 px-4 pb-3">
         <input type="search" aria-label="Search services" placeholder="Search by name or branch" value={query} onChange={(e) => setQuery(e.target.value)} className="w-full rounded-lg border border-line bg-panel px-3 py-2 placeholder:text-quiet" />
-        <div role="group" aria-label="Filter by environment" className="grid grid-cols-4 overflow-hidden rounded-lg border border-line bg-panel">
+        {hasEnvironments && <div role="group" aria-label="Filter by environment" className="grid grid-cols-4 overflow-hidden rounded-lg border border-line bg-panel">
           {[{ id: null, label: 'Any env' }, ...ENVIRONMENTS].map((e) => (
             <button key={e.label} type="button" className="choice px-1 tabular-nums" aria-pressed={environment === e.id} onClick={() => setEnvironment(e.id)}>
               {e.label} ({countable.filter((s) => !e.id || environmentOf(s.config) === e.id).length})
             </button>
           ))}
-        </div>
+        </div>}
         <div role="group" aria-label="Show services" className="grid grid-cols-2 overflow-hidden rounded-lg border border-line bg-panel">
           {([['All', false, inEnvironment.length], ['Running', true, running.length]] as const).map(([label, value, count]) => (
             <button key={label} type="button" aria-pressed={onlyRunning === value} title={value ? 'Starting, healthy, stopping or crashed' : undefined} onClick={() => setOnlyRunning(value)}
@@ -66,7 +67,7 @@ export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; 
         <div className="grid grid-cols-3 gap-2 *:px-1">
           <button type="button" className="btn-main" disabled={!selected.length} onClick={() => allowed(selected, (word) => void start(selected, word))}>Start selected</button>
           <button type="button" className="btn" disabled={!selected.some(isActive)} onClick={() => void act(selected, () => api.stop(selected))}>Stop selected</button>
-          <button type="button" className="btn" disabled={!all.some(isActive)} onClick={() => void act(all, () => api.stopAll())}>Stop all</button>
+          <button type="button" className="btn" disabled={!all.some(isActive)} onClick={() => { const ids = all.filter(isActive); void act(ids, () => api.stop(ids)); }}>Stop all</button>
         </div>
         <div className="flex items-center justify-between text-xs text-quiet">
           <label className="flex items-center gap-1.5" title="Runs what was built last time"><input type="checkbox" className="accent-accent" checked={skipBuild} onChange={(e) => setSkipBuild(e.target.checked)} />Skip build</label>
@@ -75,7 +76,7 @@ export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; 
       </div>
       {!shown.length && (
         <div className="space-y-3 px-4 py-6 text-quiet">
-          <p>{wanted ? `No ${onlyRunning ? 'running ' : ''}${name}service matches "${query.trim()}".` : onlyRunning ? `Nothing is running${environment ? ` on ${labelOf(environment)}` : ''}.` : environment ? `No service is set to ${labelOf(environment)}.` : 'No services were found in this folder.'}</p>
+          <p>{wanted ? `No ${onlyRunning ? 'running ' : ''}${name}service matches "${query.trim()}".` : onlyRunning ? `Nothing is running${environment ? ` on ${labelOf(environment)}` : ''}.` : environment ? `No service is set to ${labelOf(environment)}.` : empty}</p>
           {(onlyRunning || environment) && <button type="button" className="btn" onClick={() => { setOnlyRunning(false); setEnvironment(null); }}>{wanted ? 'Search all services' : 'Show all services'}</button>}
         </div>
       )}

@@ -80,6 +80,8 @@ export function App({ client }: { client: DashboardClient }) {
   const settings = page !== 'logs';
   const show = (ids: string[]) => { setPage('logs'); setLayout((l) => ({ ...l, open: [...new Set([...l.open, ...ids])], active: ids.at(-1) ?? l.active })); };
   const close = (id: string) => setLayout((l) => { const open = l.open.filter((o) => o !== id); return { ...l, open, active: l.active === id ? open.at(-1) ?? null : l.active }; });
+  // Only this screen's logs: those of the other screens are out of sight.
+  const closeAll = () => setLayout((l) => ({ ...l, open: l.open.filter((id) => !here.includes(id)), active: null }));
   // Every open log stays mounted. Each screen shows its own.
   const areaOfId = (id: string) => areaOf(state.services.find((s) => s.service.id === id)?.service);
   const here = layout.open.filter((id) => areaOfId(id) === area);
@@ -114,8 +116,8 @@ export function App({ client }: { client: DashboardClient }) {
           })}
         </aside>
         <main className="flex min-w-0 flex-1 flex-col pr-4 pb-4">
-          <div className="flex shrink-0 items-center gap-3 py-3">
-            <div role="tablist" aria-label="Open logs" className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
+          <div className="flex shrink-0 items-start gap-3 py-3">
+            <div role="tablist" aria-label="Open logs" className="flex min-w-0 flex-1 flex-wrap gap-1.5">
               {here.map((id) => (
                 <span key={id} className={`flex shrink-0 items-center rounded-lg border pr-1 ${!settings && (layout.split || active === id) ? 'border-line bg-panel' : 'border-transparent text-quiet hover:bg-raised'}`}>
                   <button type="button" role="tab" aria-selected={!settings && active === id} className="py-1.5 pl-3 pr-1" onClick={() => show([id])}>{id}</button>
@@ -123,8 +125,9 @@ export function App({ client }: { client: DashboardClient }) {
                 </span>
               ))}
             </div>
+            {!settings && here.length > 1 && <button type="button" className="btn shrink-0" onClick={closeAll}>Close all</button>}
             {settings ? <button type="button" className="btn" onClick={() => setPage('logs')}>Back to logs</button> : (
-              <div role="group" aria-label="View" className="flex overflow-hidden rounded-lg border border-line bg-panel">
+              <div role="group" aria-label="View" className="flex shrink-0 overflow-hidden rounded-lg border border-line bg-panel">
                 {[false, true].map((split) => <button key={String(split)} type="button" aria-pressed={layout.split === split} className="choice" onClick={() => setLayout((l) => ({ ...l, split }))}>{split ? 'Split' : 'Tabs'}</button>)}
               </div>)}
           </div>

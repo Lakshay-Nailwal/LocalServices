@@ -110,3 +110,19 @@ test('backend, UI and app have their own screen, list and logs', async () => {
   expect((screen.getByRole('searchbox', { name: 'Search services' }) as HTMLInputElement).value).toBe('ap');
   expect(localStorage.getItem('dashboard-area')).toBe('backend');
 });
+test('Close all closes the logs of this screen only', async () => {
+  const web = view('web'); web.service = { ...web.service, area: 'ui', followsServices: true };
+  const { client } = start(state([view('a'), view('b'), web]));
+  const go = (name: string) => userEvent.click(within(screen.getByRole('navigation', { name: 'Screens' })).getByRole('button', { name }));
+  await go('UI');
+  await userEvent.click(screen.getByRole('button', { name: 'Show logs of web' }));
+  await go('Backend');
+  await userEvent.click(screen.getByRole('button', { name: 'Show logs of a' }));
+  expect(screen.queryByRole('button', { name: 'Close all' })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Show logs of b' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Close all' }));
+  expect(screen.queryAllByRole('tab')).toEqual([]);
+  expect(client.unfollow.mock.calls.map((c) => c[0]).sort()).toEqual(['a', 'b']);
+  await go('UI');
+  expect(screen.getByRole('tab', { name: 'web' })).toBeTruthy();
+});

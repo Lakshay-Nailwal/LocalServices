@@ -26,8 +26,15 @@ test('a closed port waits', async () => {
 });
 test('an endpoint that never answers is given up on', async () => {
   const started = Date.now();
-  expect(await probe(await serve(() => {}), '/health')).toEqual({ waiting: 'Health check did not answer' });
-  expect(Date.now() - started).toBeLessThan(2500);
+  expect(await probe(await serve(() => {}), '/health', { answerMs: 200 })).toEqual({ waiting: 'Health check did not answer' });
+  expect(Date.now() - started).toBeLessThan(1500);
+});
+test('a slow answer counts, and stopping does not wait for it', async () => {
+  const port = await serve((_q, r) => { setTimeout(() => r.end('{"status":"UP"}'), 2200); });
+  expect(await probe(port, '/health')).toBe('healthy');
+  const started = Date.now();
+  await probe(port, '/health', { signal: AbortSignal.timeout(100) });
+  expect(Date.now() - started).toBeLessThan(1000);
 });
 test('without a path an open port is enough', async () => {
   expect(await probe(await serve(() => {}), null)).toBe('healthy');

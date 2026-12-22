@@ -314,7 +314,7 @@ export class Orchestrator extends EventEmitter<{ change: [] }> {
   async #watchHealth(entry: Entry, run: Run, signal: AbortSignal, onHealthy: () => void): Promise<void> {
     const path = this.#runnerOf(entry.service).healthPath?.(entry.service) ?? null;
     while (!signal.aborted) {
-      const result = await probe(run.port, path);
+      const result = await probe(run.port, path, { signal });
       if (signal.aborted) return;
       if (result === 'healthy') {
         onHealthy();

@@ -29,3 +29,4 @@
 @utility field { @apply w-full min-w-0 rounded border border-line bg-ground px-2 py-1 font-mono text-xs placeholder:text-quiet/70; }
 
 .xterm { height: 100%; padding: 6px 0 0 8px; }
+.xterm, .xterm .xterm-viewport, .xterm .xterm-scrollable-element { background-color: var(--color-ground) !important; }

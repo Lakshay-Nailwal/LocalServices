@@ -38,14 +38,17 @@ export function ServiceRow({ view, error, onStart, onStop, onRestart, onOpen, on
 }) {
   const { service, config, status, detail } = view;
   const { id } = service;
+  // Shown until the saved value arrives, so a click never looks ignored.
+  const [ticked, setTicked] = useState<boolean | null>(null);
+  useEffect(() => setTicked(null), [config.selected]);
   const active = status === 'Starting' || status === 'Healthy';
   const stopping = active && detail === 'Stopping';
   const notes = [error, status === 'Healthy' ? null : detail].filter(Boolean);
   return (
     <li aria-label={id} className="border-b border-line px-3 py-2.5">
       <div className="flex items-center gap-2">
-        <input type="checkbox" aria-label={`Select ${id}`} className="size-4 shrink-0 accent-go" checked={config.selected}
-          onChange={(e) => void api.patchService(id, { selected: e.target.checked }).catch(() => {})} />
+        <input type="checkbox" aria-label={`Select ${id}`} className="size-4 shrink-0 accent-go" checked={ticked ?? config.selected}
+          onChange={(e) => { setTicked(e.target.checked); void api.patchService(id, { selected: e.target.checked }).catch(() => setTicked(null)); }} />
         <button type="button" aria-label={`Show logs of ${id}`} title={id} onClick={onOpen} className="min-w-0 flex-1 truncate text-left font-medium hover:underline">{id}</button>
         <span className={`flex shrink-0 items-center gap-1.5 text-xs font-medium before:size-2 before:rounded-full before:content-[''] ${BADGE[status]}`}><span>{status}</span></span>
       </div>

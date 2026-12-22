@@ -72,3 +72,13 @@ test('notes: restart needed, slow start, warning, low memory', () => {
   expect(row('m').getByText('Runs database migrations')).toBeTruthy();
   expect(screen.getByText(/0\.9 GB free/).textContent).toMatch(/low/i);
 });
+test('a tick shows at once, and goes back if it could not be saved', async () => {
+  let refuse = (_: Error) => {};
+  vi.mocked(api.patchService).mockReturnValue(new Promise((_, no) => { refuse = no; }) as never);
+  show(state([view('a')]));
+  const box = row('a').getByRole('checkbox') as HTMLInputElement;
+  await userEvent.click(box);
+  expect(box.checked).toBe(true);
+  refuse(new Error('x'));
+  await waitFor(() => expect(box.checked).toBe(false));
+});

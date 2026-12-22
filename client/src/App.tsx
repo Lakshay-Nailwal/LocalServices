@@ -102,7 +102,7 @@ export function App({ client }: { client: DashboardClient }) {
             </div>
           </div>
           <div className={settings ? 'min-h-0 flex-1 overflow-y-auto' : 'hidden'}><SettingsPanel state={state} serviceId={settingsFor} onService={setSettingsFor} /></div>
-          <div className={settings ? 'hidden' : 'grid min-h-0 flex-1 auto-rows-fr gap-px bg-line'} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+          <div className={settings ? 'hidden' : 'grid min-h-0 flex-1 auto-rows-fr gap-px bg-ground'} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
             {layout.open.length === 0 && <p className="bg-ground p-8 text-quiet">Start a service, or click its name to see its logs.</p>}
             {layout.open.map((id) => <LogPane key={id} id={id} client={client} visible={layout.split || layout.active === id} />)}
           </div>

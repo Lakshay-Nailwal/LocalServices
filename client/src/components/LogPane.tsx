@@ -11,7 +11,7 @@ export function LogPane({ id, client, visible }: { id: string; client: Dashboard
   const terminal = useRef<TerminalSearch>(null);
   const find = (value: string, direction: 'next' | 'previous', typing = false) => setFound(terminal.current?.find(value, direction, typing) ?? true);
   return (
-    <section aria-label={`Logs of ${id}`} className={visible ? 'flex min-h-0 min-w-0 flex-col bg-ground' : 'hidden'}>
+    <section aria-label={`Logs of ${id}`} className={visible ? 'flex min-h-0 min-w-0 flex-col bg-ground outline outline-line' : 'hidden'}>
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-1.5 text-xs">
         <span className="min-w-0 truncate font-medium" title={id}>{id}</span>
         <div role="group" aria-label="Level" className="flex overflow-hidden rounded border border-line">

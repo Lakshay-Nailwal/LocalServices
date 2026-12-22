@@ -33,29 +33,6 @@ function useConnection(state: DashboardState, kind: Kind) {
   };
 }
 
-/** The same switches in brief, for the main page. */
-export function ConnectionBar({ state }: { state: DashboardState }) {
-  return (
-    <section aria-label="Local Kafka and Redis" className="space-y-1.5 rounded-xl border border-line bg-panel px-3 py-2.5 text-xs text-quiet">
-      <h2>Kafka and Redis: shared, or local in Docker</h2>
-      {KINDS.map((kind) => <BarRow key={kind.name} state={state} kind={kind} />)}
-      {DOCKER[state.containers.docker] && <p className="text-wait">{DOCKER[state.containers.docker]}</p>}
-    </section>
-  );
-}
-function BarRow({ state, kind }: { state: DashboardState; kind: Kind }) {
-  const { box, error, toggle, power } = useConnection(state, kind);
-  return (
-    <div role="group" aria-label={`${kind.label} switch`}>
-      <div className="grid grid-cols-[2.5rem_auto_1fr_auto_3.5rem] items-center gap-2">
-        <span className="font-semibold text-text">{kind.label}</span>{toggle}
-        <span className={`size-2 justify-self-end rounded-full ${STATUS[box.status].tone}`} /><span className="w-24">Docker: {box.status}</span>{power}
-      </div>
-      {error && <p role="alert" className="mt-1 text-stop">{error}</p>}
-    </div>
-  );
-}
-
 function Connection({ state, kind }: { state: DashboardState; kind: Kind }) {
   const { local, box, error, toggle, power } = useConnection(state, kind);
   return (

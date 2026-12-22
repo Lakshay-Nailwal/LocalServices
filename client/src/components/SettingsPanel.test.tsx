@@ -119,3 +119,10 @@ test('Kafka and Redis: choosing Local saves it and starts the container; trouble
   expect(screen.getByText(/Open Docker Desktop/)).toBeTruthy();
   expect(section(QA2).getByText('Not used while the local one is on.')).toBeTruthy();
 });
+test('a running local container can be stopped', async () => {
+  const s = withEnv({});
+  s.containers = { ...s.containers, redis: { status: 'running', address: 'localhost:6379' } };
+  show(s);
+  await userEvent.click(screen.getByRole('button', { name: 'Stop local Redis' }));
+  expect(api.stopContainer).toHaveBeenCalledWith('redis');
+});

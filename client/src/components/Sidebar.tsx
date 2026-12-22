@@ -2,7 +2,6 @@ import { useState } from 'react';
 import type { DashboardState, Environment, ServiceView } from '../../../server/types.ts';
 import { api, messageOf } from '../api.ts';
 import { ENVIRONMENTS, environmentOf, labelOf } from '../environments.ts';
-import { ConnectionBar } from './Connections.tsx';
 import { ProdDialog } from './ProdDialog.tsx';
 import { ServiceRow } from './ServiceRow.tsx';
 
@@ -50,7 +49,6 @@ export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; 
     <div className="flex h-full flex-col">
       {asking && <ProdDialog ids={asking.ids} onCancel={() => setAsking(null)} onConfirm={(word) => { asking.go(word); setAsking(null); }} />}
       <div className="space-y-3 px-4 pb-3">
-        <ConnectionBar state={state} />
         <input type="search" aria-label="Search services" placeholder="Search by name or branch" value={query} onChange={(e) => setQuery(e.target.value)} className="w-full rounded-lg border border-line bg-panel px-3 py-2 placeholder:text-quiet" />
         <div role="group" aria-label="Filter by environment" className="grid grid-cols-4 overflow-hidden rounded-lg border border-line bg-panel">
           {[{ id: null, label: 'Any env' }, ...ENVIRONMENTS].map((e) => (

@@ -27,7 +27,6 @@ export function Skeleton({ slowAfterMs = 8000 }: { slowAfterMs?: number }) {
       <div aria-hidden="true" className="flex min-h-0 flex-1">
         <div className="w-[27rem] shrink-0 space-y-3 px-4 py-3">
           <Bar className="h-4 w-3/4" />
-          <div className="space-y-2 rounded-xl border border-line bg-panel px-3 py-3"><Bar className="h-3 w-3/5" /><Bar className="h-6 w-full" /><Bar className="h-6 w-full" /></div>
           <Bar className="h-9 w-full" />
           <div className="grid grid-cols-3 gap-2"><Bar className="h-8" /><Bar className="h-8" /><Bar className="h-8" /></div>
           {[0, 1, 2, 3].map((n) => (

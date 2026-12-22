@@ -6,7 +6,7 @@ import { useEffect, useImperativeHandle, useRef, type Ref } from 'react';
 import type { DashboardClient } from '../dashboardClient.ts';
 import { toTerminal, visible as shown, type LevelFilter } from '../logView.ts';
 
-export interface TerminalSearch { find(text: string, direction: 'next' | 'previous', typing?: boolean): boolean }
+export interface TerminalSearch { find(text: string, direction: 'next' | 'previous', typing?: boolean): Promise<boolean> }
 
 /** One service's log. Stays mounted while hidden, so its scroll position is kept. */
 export function LogTerminal({ id, client, filter, visible, ref }: { id: string; client: DashboardClient; filter: LevelFilter; visible: boolean; ref?: Ref<TerminalSearch> }) {
@@ -41,7 +41,9 @@ export function LogTerminal({ id, client, filter, visible, ref }: { id: string; 
   }, [client, id, filter]);
 
   useImperativeHandle(ref, () => ({
-    find(text, direction, typing = false) {
+    async find(text, direction, typing = false) {
+      // The terminal draws in the background. Searching earlier would miss lines still on their way.
+      await new Promise<void>((resolve) => { terminal.current!.write('', resolve); });
       if (!text) { terminal.current?.clearSelection(); return true; }
       return direction === 'next' ? search.current!.findNext(text, { incremental: typing }) : search.current!.findPrevious(text);
     },

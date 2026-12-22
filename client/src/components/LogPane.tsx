@@ -9,7 +9,12 @@ export function LogPane({ id, client, visible }: { id: string; client: Dashboard
   const [text, setText] = useState('');
   const [found, setFound] = useState(true);
   const terminal = useRef<TerminalSearch>(null);
-  const find = (value: string, direction: 'next' | 'previous', typing = false) => setFound(terminal.current?.find(value, direction, typing) ?? true);
+  const latest = useRef('');
+  const find = async (value: string, direction: 'next' | 'previous', typing = false) => {
+    latest.current = value;
+    const hit = (await terminal.current?.find(value, direction, typing)) ?? true;
+    if (latest.current === value) setFound(hit);
+  };
   return (
     <section aria-label={`Logs of ${id}`} className={visible ? 'flex min-h-0 min-w-0 flex-col bg-ground outline outline-line' : 'hidden'}>
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-1.5 text-xs">
@@ -20,10 +25,10 @@ export function LogPane({ id, client, visible }: { id: string; client: Dashboard
         <span className="ml-auto flex items-center gap-1">
           {!found && <span className="text-wait">No match</span>}
           <input type="search" aria-label={`Search logs of ${id}`} placeholder="Search" value={text} className="field w-36 py-0.5"
-            onChange={(e) => { setText(e.target.value); find(e.target.value, 'next', true); }}
-            onKeyDown={(e) => { if (e.key === 'Enter') find(text, e.shiftKey ? 'previous' : 'next'); }} />
-          <button type="button" className="btn px-2 py-0.5" aria-label="Previous match" disabled={!text} onClick={() => find(text, 'previous')}>↑</button>
-          <button type="button" className="btn px-2 py-0.5" aria-label="Next match" disabled={!text} onClick={() => find(text, 'next')}>↓</button>
+            onChange={(e) => { setText(e.target.value); void find(e.target.value, 'next', true); }}
+            onKeyDown={(e) => { if (e.key === 'Enter') void find(text, e.shiftKey ? 'previous' : 'next'); }} />
+          <button type="button" className="btn px-2 py-0.5" aria-label="Previous match" disabled={!text} onClick={() => void find(text, 'previous')}>↑</button>
+          <button type="button" className="btn px-2 py-0.5" aria-label="Next match" disabled={!text} onClick={() => void find(text, 'next')}>↓</button>
           <button type="button" className="btn px-2 py-0.5" onClick={() => void api.clearLogs(id).catch(() => {})}>Clear logs</button>
         </span>
       </div>

@@ -41,6 +41,27 @@
     --color-text: #e6e7f3; --color-quiet: #abafc9; --color-accent: #b7aaf2; --color-on-accent: #1e1a36; --color-mark: #4d4a7a;
     --color-go: #86d2a8; --color-wait: #edc37c; --color-stop: #f49b9b;
   }
+  [data-theme="sky"] {
+    --color-ground: #f1f6fc; --color-panel: #ffffff; --color-raised: #e2ecf8; --color-line: #cbdaec; --color-text: #1f2f45; --color-quiet: #52657e; --color-accent: #2463a6; --color-on-accent: #ffffff; --color-mark: #c2daf5; --color-go: #1f6e4d; --color-wait: #825600; --color-stop: #b03a3a;
+  }
+  [data-theme="lavender"] {
+    --color-ground: #f7f5fc; --color-panel: #fefdff; --color-raised: #ebe6f7; --color-line: #d9d1eb; --color-text: #2f2a40; --color-quiet: #645c7a; --color-accent: #6a4fae; --color-on-accent: #ffffff; --color-mark: #dbcff5; --color-go: #28694c; --color-wait: #7e5500; --color-stop: #ab3843;
+  }
+  [data-theme="sand"] {
+    --color-ground: #faf6ee; --color-panel: #fffefa; --color-raised: #f1e8d8; --color-line: #e0d3bd; --color-text: #3a3022; --color-quiet: #6c5f4b; --color-accent: #8f4f24; --color-on-accent: #ffffff; --color-mark: #f0d9b8; --color-go: #346a3c; --color-wait: #7d5300; --color-stop: #a83a2c;
+  }
+  [data-theme="midnight"] {
+    color-scheme: dark;
+    --color-ground: #0e1626; --color-panel: #152036; --color-raised: #1f2d49; --color-line: #2f4165; --color-text: #dfe8f7; --color-quiet: #9fb1ce; --color-accent: #86b6f7; --color-on-accent: #0d1a30; --color-mark: #2c4f86; --color-go: #7ed3a8; --color-wait: #ecc374; --color-stop: #f59a96;
+  }
+  [data-theme="forest"] {
+    color-scheme: dark;
+    --color-ground: #121c15; --color-panel: #1a271e; --color-raised: #25362a; --color-line: #36493c; --color-text: #e0ebdf; --color-quiet: #a3b7a5; --color-accent: #a3d08a; --color-on-accent: #14240f; --color-mark: #3f6236; --color-go: #8ad6a0; --color-wait: #e8c472; --color-stop: #f29d8c;
+  }
+  [data-theme="ember"] {
+    color-scheme: dark;
+    --color-ground: #201816; --color-panel: #2b211e; --color-raised: #3b2d29; --color-line: #523f39; --color-text: #f2e6df; --color-quiet: #c3aca2; --color-accent: #f0a77c; --color-on-accent: #2b150a; --color-mark: #74452e; --color-go: #93d0a0; --color-wait: #edc377; --color-stop: #f79c92;
+  }
   html, body, #root { height: 100%; }
   body { @apply bg-ground font-sans text-sm text-text; }
   button { @apply cursor-pointer; }
@@ -50,6 +71,7 @@
 
 @utility btn { @apply rounded-lg border border-line bg-panel px-3 py-1.5 transition-colors hover:not-disabled:border-accent hover:not-disabled:text-accent; }
 @utility btn-small { @apply rounded-md px-2 py-0.5 text-xs text-quiet transition-colors hover:not-disabled:bg-raised hover:not-disabled:text-text; }
+@utility btn-row { @apply rounded-lg border border-line px-2 py-1 text-center text-xs text-text transition-colors hover:not-disabled:border-accent hover:not-disabled:text-accent; }
 @utility btn-main { @apply rounded-lg border border-accent bg-accent px-3 py-1.5 font-medium text-on-accent transition hover:not-disabled:brightness-110; }
 @utility field { @apply w-full min-w-0 rounded-lg border border-line bg-panel px-2.5 py-1.5 font-mono text-xs placeholder:text-quiet; }
 @utility choice { @apply px-3 py-1 text-xs text-quiet transition-colors hover:text-text aria-pressed:bg-accent aria-pressed:text-on-accent; }

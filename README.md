@@ -25,7 +25,7 @@ It never changes a service's source or config files. All settings are passed in 
 | Read logs | Live logs in tabs or side by side, with search and level filters |
 | Connect | Set the database, Kafka and Redis once for every service, or differently for one. Run Kafka and Redis in Docker with one click |
 | Route | Calls between services reach your local copies without changing any code |
-| Look | Five themes, and a search by service name or branch |
+| Look | Eleven light and dark themes, and a search by service name or branch |
 | Adjust | Port, Java version, JVM arguments, any Spring property, variables and the start command, for each service |
 
 It does not start MySQL for you. Maven, Node and Docker services are not supported yet, but can be added as [runners](#adding-a-runner).

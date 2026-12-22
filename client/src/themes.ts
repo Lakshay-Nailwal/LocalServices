@@ -4,8 +4,14 @@ export const THEMES = [
   { id: 'mist', name: 'Sea mist', dark: false },
   { id: 'meadow', name: 'Meadow', dark: false },
   { id: 'blossom', name: 'Blossom', dark: false },
+  { id: 'sky', name: 'Clear sky', dark: false },
+  { id: 'lavender', name: 'Lavender', dark: false },
+  { id: 'sand', name: 'Warm sand', dark: false },
   { id: 'lagoon', name: 'Lagoon', dark: true },
   { id: 'dusk', name: 'Dusk', dark: true },
+  { id: 'midnight', name: 'Midnight', dark: true },
+  { id: 'forest', name: 'Forest', dark: true },
+  { id: 'ember', name: 'Ember', dark: true },
 ] as const;
 export type ThemeId = (typeof THEMES)[number]['id'];
 const KEY = 'dashboard-theme';

@@ -32,7 +32,7 @@ export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; 
       <div className="space-y-3 px-4 pb-3">
         <ConnectionBar state={state} />
         <input type="search" aria-label="Search services" placeholder="Search by name or branch" value={query} onChange={(e) => setQuery(e.target.value)} className="w-full rounded-lg border border-line bg-panel px-3 py-2 placeholder:text-quiet" />
-        <div className="flex gap-2">
+        <div className="grid grid-cols-3 gap-2 *:px-1">
           <button type="button" className="btn-main" disabled={!selected.length} onClick={() => void start(selected)}>Start selected</button>
           <button type="button" className="btn" disabled={!selected.some(isActive)} onClick={() => void act(selected, () => api.stop(selected))}>Stop selected</button>
           <button type="button" className="btn" disabled={!all.some(isActive)} onClick={() => void act(all, () => api.stopAll())}>Stop all</button>

@@ -47,9 +47,9 @@ function BarRow({ state, kind }: { state: DashboardState; kind: Kind }) {
   const { box, error, toggle, power } = useConnection(state, kind);
   return (
     <div role="group" aria-label={`${kind.label} switch`}>
-      <div className="flex items-center gap-2">
-        <span className="w-10 font-semibold text-text">{kind.label}</span>{toggle}
-        <span className={`ml-auto size-2 shrink-0 rounded-full ${STATUS[box.status].tone}`} /><span>Docker: {box.status}</span>{power}
+      <div className="grid grid-cols-[2.5rem_auto_1fr_auto_3.5rem] items-center gap-2">
+        <span className="font-semibold text-text">{kind.label}</span>{toggle}
+        <span className={`size-2 justify-self-end rounded-full ${STATUS[box.status].tone}`} /><span className="w-24">Docker: {box.status}</span>{power}
       </div>
       {error && <p role="alert" className="mt-1 text-stop">{error}</p>}
     </div>

@@ -23,9 +23,9 @@ export function LogPane({ id, client, visible, theme }: { id: string; client: Da
         <div role="group" aria-label="Level" className="flex overflow-hidden rounded-lg border border-line">
           {FILTERS.map((f) => <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)} className="choice px-2 py-0.5">{f}</button>)}
         </div>
-        <span className="ml-auto flex items-center gap-1">
+        <span className="flex flex-1 basis-72 items-center justify-end gap-1">
           {!found && <span className="text-wait">No match</span>}
-          <input type="search" aria-label={`Search logs of ${id}`} placeholder="Search" value={text} className="field w-40 py-1"
+          <input type="search" aria-label={`Search logs of ${id}`} placeholder="Search" value={text} className="field flex-1 py-1"
             onChange={(e) => { setText(e.target.value); void find(e.target.value, 'next', true); }}
             onKeyDown={(e) => { if (e.key === 'Enter') void find(text, e.shiftKey ? 'previous' : 'next'); }} />
           <button type="button" className="btn-small" aria-label="Previous match" disabled={!text} onClick={() => void find(text, 'previous')}>↑</button>

@@ -58,12 +58,6 @@ export function ServiceRow({ view, error, onStart, onStop, onRestart, onOpen, on
         <span>{service.runnerLabel}</span>
         {view.phase && <span>{view.phase}</span>}
         {view.memoryMb !== null && <span className="tabular-nums">{view.memoryMb} MB</span>}
-        <span className="-mr-1.5 ml-auto flex">
-          <button type="button" className="btn-small px-1.5" aria-label={`Start ${id}`} disabled={active} onClick={onStart}>Start</button>
-          <button type="button" className="btn-small px-1.5" aria-label={`Stop ${id}`} disabled={!active || stopping} onClick={onStop}>Stop</button>
-          <button type="button" className="btn-small px-1.5" aria-label={`Restart ${id}`} disabled={!active || stopping} onClick={onRestart}>Restart</button>
-          <button type="button" className="btn-small px-1.5" aria-label={`Settings of ${id}`} onClick={onSettings}>Edit</button>
-        </span>
       </div>
       <div className="space-y-0.5 pl-6 text-xs">
         {view.targets.map((t) => <p key={t.label + t.value} className="mt-1 flex gap-1.5 text-quiet"><span className="w-14 shrink-0">{t.label}</span><span className="min-w-0 font-mono break-all text-text">{t.value}</span>{t.source === 'local' && <span className="shrink-0 rounded-full bg-raised px-1.5">local</span>}</p>)}
@@ -71,6 +65,12 @@ export function ServiceRow({ view, error, onStart, onStop, onRestart, onOpen, on
         {view.restartNeeded && <p className="text-wait">Restart to apply changes</p>}
         {view.slowStart && <p className="text-wait">Slow start</p>}
         {notes.map((n) => <p key={n} className={error === n || status === 'Crashed' ? 'break-words text-stop' : 'text-quiet'}>{n}</p>)}
+      </div>
+      <div className="mt-2 grid grid-cols-4 gap-1.5 pl-6">
+        <button type="button" className="btn-row" aria-label={`Start ${id}`} disabled={active} onClick={onStart}>Start</button>
+        <button type="button" className="btn-row" aria-label={`Stop ${id}`} disabled={!active || stopping} onClick={onStop}>Stop</button>
+        <button type="button" className="btn-row" aria-label={`Restart ${id}`} disabled={!active || stopping} onClick={onRestart}>Restart</button>
+        <button type="button" className="btn-row" aria-label={`Settings of ${id}`} onClick={onSettings}>Edit</button>
       </div>
     </li>
   );

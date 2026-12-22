@@ -96,3 +96,13 @@ test('search looks at names and branches, and a long branch is shown in full', a
   await userEvent.type(box, 'zzz');
   expect(screen.getByText(/No service matches/)).toBeTruthy();
 });
+test('Kafka and Redis can be switched, started and stopped from the main page', async () => {
+  const s = state([view('a')]);
+  s.containers = { ...s.containers, redis: { status: 'running', address: 'localhost:6379' } };
+  show(s);
+  await userEvent.click(within(screen.getByRole('group', { name: 'Kafka switch' })).getByRole('button', { name: 'Local' }));
+  expect(api.patchConfig).toHaveBeenCalledWith({ local: { kafka: true } });
+  await waitFor(() => expect(api.startContainer).toHaveBeenCalledWith('kafka'));
+  await userEvent.click(screen.getByRole('button', { name: 'Stop local Redis' }));
+  expect(api.stopContainer).toHaveBeenCalledWith('redis');
+});

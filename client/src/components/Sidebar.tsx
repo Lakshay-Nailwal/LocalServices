@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { DashboardState } from '../../../server/types.ts';
 import { api, messageOf } from '../api.ts';
+import { ConnectionBar } from './Connections.tsx';
 import { ServiceRow } from './ServiceRow.tsx';
 
 export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; onOpen(ids: string[]): void; onSettings(id: string): void }) {
@@ -29,6 +30,7 @@ export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; 
   return (
     <div className="flex h-full flex-col">
       <div className="space-y-3 px-4 pb-3">
+        <ConnectionBar state={state} />
         <input type="search" aria-label="Search services" placeholder="Search by name or branch" value={query} onChange={(e) => setQuery(e.target.value)} className="w-full rounded-lg border border-line bg-panel px-3 py-2 placeholder:text-quiet" />
         <div className="flex gap-2">
           <button type="button" className="btn-main" disabled={!selected.length} onClick={() => void start(selected)}>Start selected</button>

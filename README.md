@@ -81,7 +81,7 @@ Only the database, Kafka and Redis are shown. Other connections, such as outside
 
 ### Local or shared Kafka and Redis
 
-Each has a switch in **Global settings**:
+Each has a switch above the service list, and again in **Global settings**:
 
 - **Shared** uses the address you enter, or each service's own if you leave it empty.
 - **Local** uses a container on this machine: Kafka at `localhost:9092`, Redis at `localhost:6379`. Your shared address is kept for when you switch back.

@@ -8,9 +8,9 @@ export const LOCAL_LABEL: Record<LocalName, string> = { kafka: 'Kafka', redis: '
 export const LOCAL_NAMES = Object.keys(LOCAL_ADDRESS) as LocalName[];
 
 /** Runs one docker compose command and returns what it printed. */
-export type Compose = (args: string[]) => Promise<string>;
-export const composeFor = (file: string): Compose => async (args) =>
-  (await promisify(execFile)('docker', ['compose', '-f', file, ...args], { maxBuffer: 16 * 1024 * 1024 })).stdout;
+export type Compose = (args: string[], signal?: AbortSignal) => Promise<string>;
+export const composeFor = (file: string): Compose => async (args, signal) =>
+  (await promisify(execFile)('docker', ['compose', '-f', file, ...args], { maxBuffer: 16 * 1024 * 1024, signal })).stdout;
 
 type Failure = Error & { code?: unknown; stderr?: string };
 const dockerIsOff = (e: Failure) => /docker API|docker daemon|docker\.sock|dockerDesktop/i.test(`${e.stderr ?? ''}${e.message}`);
@@ -23,13 +23,14 @@ function readable(error: unknown, name: LocalName): string {
   return text.trim().split('\n').at(-1) || e.message;
 }
 
-/** The local Kafka and Redis. They keep running when the dashboard stops. Emits 'change'. */
+/** The local Kafka and Redis. They stop with the dashboard. Emits 'change'. */
 export class LocalContainers extends EventEmitter<{ change: [] }> {
   #compose: Compose;
   #starts = new Map<LocalName, Promise<void>>();
   #errors = new Map<LocalName, string>();
   #running = new Map<LocalName, 'starting' | 'running'>();
   #docker: ContainersView['docker'] = 'off';
+  #closing = new AbortController();
 
   constructor(compose: Compose) { super(); this.#compose = compose; }
 
@@ -60,8 +61,9 @@ export class LocalContainers extends EventEmitter<{ change: [] }> {
   ensure(name: LocalName): Promise<void> {
     const current = this.#starts.get(name);
     if (current) return current;
+    if (this.#closing.signal.aborted) return Promise.reject(new Error('The dashboard is closing.'));
     this.#errors.delete(name);
-    const start = this.#compose(['up', '-d', '--wait', '--wait-timeout', '120', name]).then(() => {}, (error) => {
+    const start = this.#compose(['up', '-d', '--wait', '--wait-timeout', '120', name], this.#closing.signal).then(() => {}, (error) => {
       const message = readable(error, name);
       this.#errors.set(name, message);
       throw new Error(`Local ${LOCAL_LABEL[name]} could not start. ${message}`);
@@ -73,6 +75,15 @@ export class LocalContainers extends EventEmitter<{ change: [] }> {
     this.#starts.set(name, start);
     this.emit('change');
     return start;
+  }
+
+  /** Stops both and accepts no new starts. Trouble with Docker must not keep the dashboard open. */
+  async close(): Promise<void> {
+    this.#closing.abort();
+    const interrupted = this.#starts.size > 0;
+    await Promise.allSettled(this.#starts.values());
+    await this.refresh();
+    if (interrupted || this.#running.size) await this.#compose(['stop']).catch((error: Error) => console.error(`Local Kafka and Redis could not be stopped: ${error.message}`));
   }
 
   async stop(name: LocalName): Promise<void> {

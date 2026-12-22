@@ -199,3 +199,20 @@ test('local Kafka and Redis: the choice is saved, and Docker trouble shows in th
   expect((await t.call('POST', '/api/containers/kafka/start')).status).toBe(202);
   await until('the reason', async () => (await t.state()).containers.kafka.error === 'Docker is not installed.');
 });
+test('a page opened while the dashboard is still starting gets its answer', async () => {
+  const root = tree({ 'a/fake.json': '{"":{}}' });
+  const home = tree({ 'config.json': JSON.stringify({ version: 1, rootDir: root }) });
+  const port = await freePort();
+  let scanning = () => {};
+  const started = new Promise<void>((r) => { scanning = r; });
+  let finish = () => {};
+  const held = new Promise<void>((r) => { finish = r; });
+  const slow = { ...fakeRunner, detect: async (dir: string) => { scanning(); await held; return fakeRunner.detect(dir); } };
+  const starting = startDashboard({ home, port, runners: [slow] });
+  onTestFinished(async () => (await starting).close());
+  await started;
+  const early = fetch(`http://127.0.0.1:${port}/api/state`, { signal: AbortSignal.timeout(4000) });
+  await new Promise((r) => setTimeout(r, 200));
+  finish();
+  expect(((await (await early).json()) as DashboardState).services).toHaveLength(1);
+});

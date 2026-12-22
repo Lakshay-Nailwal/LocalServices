@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import path from 'node:path';
+import type express from 'express';
 import { createApp } from './api/app.ts';
 import { attachSocket } from './api/ws.ts';
 import { ConfigStore, maskConfig } from './core/config.ts';
@@ -17,7 +18,9 @@ export async function startDashboard(options: {
   /** Runs docker compose. Without it, local Kafka and Redis are shown as unavailable. */
   compose?: Compose;
 }) {
-  const server = createServer();
+  // Requests that arrive while the folder is still being scanned wait for the app.
+  const app = Promise.withResolvers<express.Express>();
+  const server = createServer((req, res) => void app.promise.then((handle) => handle(req, res)));
   await new Promise<void>((resolve, reject) => {
     server.once('error', (error: NodeJS.ErrnoException) => reject(error.code === 'EADDRINUSE'
       ? new Error(`Port ${options.port} is already in use. Is the dashboard already running? Set DASHBOARD_PORT to use another port.`) : error));
@@ -48,7 +51,7 @@ export async function startDashboard(options: {
 
   const trustedPorts = [options.port, ...(options.devPort ? [options.devPort] : [])];
   const socket = attachSocket(server, { orchestrator, trustedPorts, state });
-  server.on('request', createApp({
+  app.resolve(createApp({
     config, orchestrator, containers, trustedPorts, state, clientDir: options.clientDir ?? '', changed: socket.broadcast,
     async stopSurvivor(pid) {
       if (!survivors.some((s) => s.pid === pid)) return false;
@@ -68,7 +71,9 @@ export async function startDashboard(options: {
     clients: socket.clients,
     close: () => closing ??= (async () => {
       clearInterval(watchDocker);
+      // Services first, so they do not lose Kafka or Redis while stopping.
       await orchestrator.close();
+      await containers.close();
       socket.close();
       await new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); });
     })(),

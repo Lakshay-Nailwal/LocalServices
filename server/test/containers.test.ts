@@ -31,3 +31,25 @@ test('two callers share one start, and a taken port is named', async () => {
   expect(compose.mock.calls.filter(([a]) => a[0] === 'up')).toHaveLength(1);
   expect(c.view().redis.error).toMatch(/Port 6379 is already in use/);
 });
+test('closing stops what runs, and gives up a start that is still going', async () => {
+  const calls: string[] = [];
+  const c = new LocalContainers((args, signal) => {
+    calls.push(args[0]!);
+    if (args[0] === 'up') return new Promise((_, no) => signal!.addEventListener('abort', () => no(new Error('aborted'))));
+    return Promise.resolve('');
+  });
+  const start = c.ensure('kafka').catch((e: Error) => e.message);
+  await c.close();
+  expect(await start).toMatch(/could not start/);
+  expect(calls.at(-1)).toBe('stop');
+  await expect(c.ensure('redis')).rejects.toThrow('closing');
+});
+test('closing leaves Docker alone when nothing runs, and survives a failure', async () => {
+  const idle = vi.fn(async (_: string[]) => '');
+  await new LocalContainers(idle).close();
+  expect(idle.mock.calls.map(([a]) => a[0])).toEqual(['ps']);
+  const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+  await new LocalContainers(async (args) => { if (args[0] === 'stop') throw OFF; return '{"Service":"redis","State":"running"}'; }).close();
+  expect(said).toHaveBeenCalledOnce();
+  said.mockRestore();
+});

@@ -67,7 +67,7 @@ These variables change the defaults, for example `DASHBOARD_PORT=4500 npm start`
 5. Wait for **Healthy**. The first build of a service takes longest.
 6. Call a service at `http://localhost:<port>`, using the port in its row.
 
-`Ctrl+C` in the terminal stops the dashboard and every service it started. Press it again after a moment to force.
+`Ctrl+C` in the terminal stops the dashboard, every service it started, and local Kafka and Redis. Press it again after a moment to force.
 
 ## Before you start a real service
 
@@ -86,7 +86,7 @@ Each has a switch above the service list, and again in **Global settings**:
 - **Shared** uses the address you enter, or each service's own if you leave it empty.
 - **Local** uses a container on this machine: Kafka at `localhost:9092`, Redis at `localhost:6379`. Your shared address is kept for when you switch back.
 
-Local containers start by themselves when a service needs them. The first time, Docker downloads them. They keep running after the dashboard stops, and keep their data until the containers are removed. To remove them:
+Local containers start by themselves when a service needs them. The first time, Docker downloads them. They stop when the dashboard stops, and keep their data until the containers are removed. If the dashboard is killed or forced to quit, they stay on until you stop them. To remove them:
 
 ```bash
 docker compose -f docker/compose.yml down

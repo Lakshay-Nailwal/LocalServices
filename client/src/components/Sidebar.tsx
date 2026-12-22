@@ -1,12 +1,17 @@
 import { useState } from 'react';
-import type { DashboardState } from '../../../server/types.ts';
+import type { DashboardState, ServiceView } from '../../../server/types.ts';
 import { api, messageOf } from '../api.ts';
 import { ConnectionBar } from './Connections.tsx';
 import { ServiceRow } from './ServiceRow.tsx';
 
+/** Anything that was started and is not stopped, so a crashed service stays in view. */
+const isRunning = (s: ServiceView) => s.status !== 'Stopped';
+
 export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; onOpen(ids: string[]): void; onSettings(id: string): void }) {
   const [skipBuild, setSkipBuild] = useState(false);
   const [query, setQuery] = useState('');
+  // Chosen once, when the page opens: the list must not change under someone who is starting services from it.
+  const [onlyRunning, setOnlyRunning] = useState(() => state.services.some(isRunning));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const selected = state.services.filter((s) => s.config.selected).map((s) => s.service.id);
   const isActive = (id: string) => state.services.some((s) => s.service.id === id && (s.status === 'Starting' || s.status === 'Healthy'));
@@ -24,7 +29,8 @@ export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; 
     });
   };
   const wanted = query.trim().toLowerCase();
-  const shown = state.services.filter((s) => !wanted || s.service.id.toLowerCase().includes(wanted) || s.branch?.toLowerCase().includes(wanted));
+  const running = state.services.filter(isRunning);
+  const shown = (onlyRunning ? running : state.services).filter((s) => !wanted || s.service.id.toLowerCase().includes(wanted) || s.branch?.toLowerCase().includes(wanted));
   const all = state.services.map((s) => s.service.id);
 
   return (
@@ -32,6 +38,12 @@ export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; 
       <div className="space-y-3 px-4 pb-3">
         <ConnectionBar state={state} />
         <input type="search" aria-label="Search services" placeholder="Search by name or branch" value={query} onChange={(e) => setQuery(e.target.value)} className="w-full rounded-lg border border-line bg-panel px-3 py-2 placeholder:text-quiet" />
+        <div role="group" aria-label="Show services" className="grid grid-cols-2 overflow-hidden rounded-lg border border-line bg-panel">
+          {([['All', false, state.services.length], ['Running', true, running.length]] as const).map(([label, value, count]) => (
+            <button key={label} type="button" aria-pressed={onlyRunning === value} title={value ? 'Starting, healthy, stopping or crashed' : undefined} onClick={() => setOnlyRunning(value)}
+              className="choice tabular-nums">{label} ({count})</button>
+          ))}
+        </div>
         <div className="grid grid-cols-3 gap-2 *:px-1">
           <button type="button" className="btn-main" disabled={!selected.length} onClick={() => void start(selected)}>Start selected</button>
           <button type="button" className="btn" disabled={!selected.some(isActive)} onClick={() => void act(selected, () => api.stop(selected))}>Stop selected</button>
@@ -43,7 +55,12 @@ export function Sidebar({ state, onOpen, onSettings }: { state: DashboardState; 
           <span className={`tabular-nums ${state.lowMemory ? 'font-medium text-wait' : ''}`}>{(state.freeMemoryMb / 1000).toFixed(1)} GB free{state.lowMemory && ', memory is low'}</span>
         </div>
       </div>
-      {!shown.length && <p className="px-4 py-6 text-quiet">{wanted ? `No service matches "${query.trim()}".` : 'No services were found in this folder.'}</p>}
+      {!shown.length && (
+        <div className="space-y-3 px-4 py-6 text-quiet">
+          <p>{wanted ? `No ${onlyRunning ? 'running ' : ''}service matches "${query.trim()}".` : onlyRunning ? 'Nothing is running.' : 'No services were found in this folder.'}</p>
+          {onlyRunning && <button type="button" className="btn" onClick={() => setOnlyRunning(false)}>{wanted ? 'Search all services' : 'Show all services'}</button>}
+        </div>
+      )}
       <ul className="min-h-0 flex-1 space-y-2 overflow-y-auto px-4 pb-4">
         {shown.map((view) => {
           const { id } = view.service;

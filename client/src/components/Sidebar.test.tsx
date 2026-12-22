@@ -23,6 +23,7 @@ test('a row shows runner, branch, port, state and memory', () => {
 });
 test('buttons follow the state', () => {
   show(state([view('a'), view('b', { status: 'Healthy' }), view('c', { status: 'Crashed', detail: 'Exited with code 1' }), view('d', { status: 'Healthy', detail: 'Stopping' })]));
+  fireEvent.click(screen.getByRole('button', { name: /^All/ }));
   const disabled = (id: string) => ['Start', 'Stop', 'Restart'].map((n) => (row(id).getByRole('button', { name: `${n} ${id}` }) as HTMLButtonElement).disabled);
   expect(disabled('a')).toEqual([false, true, true]);
   expect(disabled('b')).toEqual([true, false, false]);
@@ -67,6 +68,7 @@ test('checking a box saves it', async () => {
 });
 test('notes: restart needed, slow start, warning, low memory', () => {
   show(state([view('a', { status: 'Healthy', restartNeeded: true }), view('b', { status: 'Starting', slowStart: true }), { ...view('m'), service: { ...view('m').service, warning: 'Runs database migrations' } }], { lowMemory: true, freeMemoryMb: 900 }));
+  fireEvent.click(screen.getByRole('button', { name: /^All/ }));
   expect(row('a').getByText('Restart to apply changes')).toBeTruthy();
   expect(row('b').getByText('Slow start')).toBeTruthy();
   expect(row('m').getByText('Runs database migrations')).toBeTruthy();
@@ -109,4 +111,25 @@ test('Kafka and Redis can be switched, started and stopped from the main page', 
 test('only a service that is starting shows progress', () => {
   show(state([view('a', { status: 'Starting' }), view('b', { status: 'Healthy' })]));
   expect(screen.getAllByRole('progressbar').map((p) => p.getAttribute('aria-label'))).toEqual(['a is starting']);
+});
+test('the running filter shows every state but stopped, and is on when something runs', async () => {
+  const ids = () => screen.queryAllByRole('listitem').map((l) => l.getAttribute('aria-label'));
+  const { update } = show(state([view('xyz'), view('b', { status: 'Starting', phase: 'building' }), view('c', { status: 'Healthy' }), view('d', { status: 'Healthy', detail: 'Stopping' }), view('e', { status: 'Crashed' })]));
+  expect(ids()).toEqual(['b', 'c', 'd', 'e']);
+  expect(screen.getByRole('button', { name: 'Running (4)' }).getAttribute('aria-pressed')).toBe('true');
+  await userEvent.type(screen.getByLabelText('Search services'), 'xyz');
+  expect(screen.getByText('No running service matches "xyz".')).toBeTruthy();
+  await userEvent.click(screen.getByRole('button', { name: 'Search all services' }));
+  expect(ids()).toEqual(['xyz']);
+  await userEvent.clear(screen.getByLabelText('Search services'));
+  await userEvent.click(screen.getByRole('button', { name: 'Running (4)' }));
+  update(state([view('a')]));
+  expect(screen.getByText('Nothing is running.')).toBeTruthy();
+  await userEvent.click(screen.getByRole('button', { name: 'Show all services' }));
+  expect(ids()).toEqual(['a']);
+});
+test('the list opens on all when nothing runs, and stays there when a service starts', () => {
+  const { update } = show(state([view('a'), view('b')]));
+  update(state([view('a', { status: 'Starting' }), view('b')]));
+  expect(screen.getAllByRole('listitem')).toHaveLength(2);
 });

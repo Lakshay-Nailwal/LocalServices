@@ -57,6 +57,16 @@ export interface ServiceView {
   targets: Target[];
 }
 
+export interface StartResult { id: string; ok: boolean; error?: string; code?: string }
+
+export type ClientMessage =
+  | { type: 'subscribe'; serviceId: string; afterSeq: number }
+  | { type: 'unsubscribe'; serviceId: string };
+export type ServerMessage =
+  | { type: 'state'; state: DashboardState }
+  | { type: 'logs'; serviceId: string; entries: LogEntry[] }
+  | { type: 'cleared'; serviceId: string };
+
 export interface LogEntry {
   seq: number;
   stream: 'stdout' | 'stderr' | 'system';
@@ -67,6 +77,8 @@ export interface LogEntry {
 export interface Jdk { version: string; home: string }
 
 export interface DashboardState {
+  /** Changes when the server restarts, so clients know to reset their logs. */
+  serverId: string;
   config: DashboardConfig;
   services: ServiceView[];
   scanErrors: { dir: string; message: string }[];
